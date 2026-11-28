@@ -57,6 +57,7 @@ typedef struct NcBootOptions {
     bool relaunch;              /* use the title's saved launch data page */
     bool chihiro_real_hw_speed;
     bool chihiro_test;          /* select the cabinet's test executable */
+    bool chihiro_bios;          /* a Chihiro with no game: SEGABOOT alone */
     NcChihiroCoinSettings chihiro_coins;
     char loadstate[512];        /* use the XBE recorded in this savestate */
 } NcBootOptions;

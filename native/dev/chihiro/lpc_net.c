@@ -57,6 +57,23 @@ static void net_publish(uint64_t now)
     }
 }
 
+/* SEGABOOT's MEDIA BOARD TEST of the network board (media.h): its reports
+ * queued, 25 % a second from start. */
+static void test_reports(uint64_t start)
+{
+    static uint16_t seq;
+    int percent = 0;
+    for (unsigned i = 0; i < NET_QUEUE_SIZE && percent <= 100; i++) {
+        NetCompletion *entry = &chihiro_lpc.net_queue[i];
+        if (entry->due_ns) {
+            continue;
+        }
+        nc_chihiro_media_test_report(entry->reply, ++seq, percent);
+        entry->due_ns = start + (uint64_t)(percent / 25 + 1) * 1000000000u;
+        percent += 25;
+    }
+}
+
 /* The doorbell: answers the game's command with the built-in model and
  * queues the reply. The command slot is then free again. */
 static void net_ring(void)
@@ -72,6 +89,9 @@ static void net_ring(void)
             chihiro_lpc_trace("network command %08x %08x (#%u)", command[0], command[1]);
             if (nc_chihiro_net_exchange(chihiro_lpc.dimm_factor, command, entry->reply, &delay_ms)) {
                 entry->due_ns = nc_ke_now_ns() + (uint64_t)delay_ms * 1000000u;
+                if (command[0] >> 16 == NC_CHIHIRO_MEDIA_TEST) {
+                    test_reports(entry->due_ns);
+                }
             } else {
                 chihiro_lpc_unknown("Net DIMM command", command[0], command[1]);
             }

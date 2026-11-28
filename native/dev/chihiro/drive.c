@@ -30,6 +30,9 @@ const NcChihiroDrive *nc_chihiro_drive_for(const char *game_id)
         return &nc_chihiro_drive_sega_servo;
     case NC_CHIHIRO_CRAZY_TAXI:
         return &k_sprung;
+    case NC_CHIHIRO_MAHJONG:
+    case NC_CHIHIRO_HOTD3:
+        return NULL;
     }
     return NULL;
 }

@@ -42,6 +42,7 @@
 #include "native/app/ui/xemu_import.h"
 #include "native/app/win_aslr.h"
 #include "native/core/chihiro_boot.h"
+#include "native/core/chihiro_gdrom.h"
 #include "native/dev/chihiro_board.h"
 #include "native/core/nbd_image.h"
 #include "native/core/fold_image.h"
@@ -237,6 +238,9 @@ static void game_options(const char *disc)
     if (cfg_shaders_migrate(&c)) {
         cfg_save(&c);
     }
+    if (g_chihiro) {
+        im_cabinet_overlay(&c, im_cabinet_of(g.key));     /* the cabinet's shared controls */
+    }
     /* the command line's options after the game's: move them to the end */
     char *cmdline[MAX_ARGS];
     int ncmd = 0;
@@ -363,9 +367,28 @@ static void give_foreground(bool to_dash)
 static void *g_frame;   /* the session's frame (win_frame.h), NULL: the run's window on its own */
 static bool g_frame_hidden;     /* the run's window out of sight in it: the frame presents the pictures */
 static bool g_mgrab;            /* the mouse held for a game's stick (mouse_hold) */
+static bool g_touch_down;
+static uint32_t g_aim_buttons;
 static uint32_t g_mbuttons;     /* ... its buttons down (SDL_BUTTON_MASK) */
 static SDL_Window *g_mgrab_win;
 static bool g_frame_keep;   /* this run ends for another (run_again): the frame stays */
+
+static bool arcade_aim_active(void)
+{
+    return g_chihiro && im_cabinet_of(g_key) == IM_CAB_HOTD3;
+}
+
+static void release_cabinet_pointer(void)
+{
+    if (g_touch_down) {
+        g_touch_down = false;
+        nc_chihiro_board_touch(false, 0, 0);
+    }
+    g_aim_buttons = 0;
+    if (arcade_aim_active()) {
+        nc_chihiro_board_aim(0, &(NcChihiroAim){0});
+    }
+}
 
 /* The run's time paused (the pause hotkey, the in-game menu, the window
  * minimized, a restart's handover), in SDL_GetTicks milliseconds: as the
@@ -395,6 +418,7 @@ static void paused_note(void)
 static void pause_core(bool on)
 {
     if (on) {
+        release_cabinet_pointer();
         nc_wheel_ffb_stop();
     }
     nc_kernel_set_paused(&g_core.kernel, on);
@@ -884,6 +908,17 @@ static void update_pads(bool focused)
             memset(&s, 0, sizeof(s));       /* the other window's (chihiro_wheel_poll) */
         }
         nc_pad_set(i, &s);
+        if (i == 1 && arcade_aim_active()) {
+            const bool active = pad && !pad_in_shortcut(pad) && wheel_focused(focused) && !g_paused_ms.on;
+            nc_chihiro_board_aim(1, &(NcChihiroAim){
+                .x = (uint16_t)(0x8000 + s.lx),
+                .y = (uint16_t)(0x7fff - s.ly),
+                .onscreen = active && s.analog[6] < 0x30,
+                .trigger = active && (s.analog[7] >= 0x30 || s.analog[6] >= 0x30),
+                .auxiliary = active && s.analog[0] >= 0x30,
+                .start = active && (s.buttons & NC_PAD_START),
+            });
+        }
         uint16_t l = 0, r = 0;
         nc_pad_rumble(i, &l, &r);
         if (!g_map.rumble) {
@@ -1245,6 +1280,9 @@ static void frame_mouse_pump(void)
             e.button.clicks = 1;
             e.button.x = (float)ms[k].x;
             e.button.y = (float)ms[k].y;
+        } else if (ms[k].type == 6) {
+            e.type = SDL_EVENT_WINDOW_MOUSE_LEAVE;
+            e.window.windowID = SDL_GetWindowID(g_pump_win);
         } else {
             e.type = SDL_EVENT_MOUSE_WHEEL;
             e.wheel.windowID = SDL_GetWindowID(g_pump_win);
@@ -1274,6 +1312,42 @@ static void play_pointer(float moved)
         SDL_ShowCursor();
     }
     g_play_ptr_at = SDL_GetTicks() / 1000.0;
+}
+
+static bool cabinet_pointer(SDL_Window *win, float *x, float *y)
+{
+    int w, h;
+    SDL_GetWindowSize(win, &w, &h);
+#ifdef _WIN32
+    RECT client;
+    if (g_frame_hidden && g_frame && GetClientRect((HWND)g_frame, &client)) {
+        w = client.right;
+        h = client.bottom;
+    }
+#endif
+    return w > 0 && h > 0 && nc_present_sd_point((unsigned)w, (unsigned)h, x, y);
+}
+
+static bool cabinet_touch(SDL_Window *win, float x, float y)
+{
+    if (cabinet_pointer(win, &x, &y)) {
+        nc_chihiro_board_touch(true, (uint16_t)(x * 4095.0f), (uint16_t)((1.0f - y) * 4095.0f));
+        return true;
+    }
+    release_cabinet_pointer();
+    return false;
+}
+
+static void cabinet_aim(SDL_Window *win, float x, float y)
+{
+    const bool onscreen = cabinet_pointer(win, &x, &y) && !(g_aim_buttons & SDL_BUTTON_RMASK);
+    nc_chihiro_board_aim(0, &(NcChihiroAim){
+        .x = onscreen ? (uint16_t)(x * UINT16_MAX) : 0,
+        .y = onscreen ? (uint16_t)(y * UINT16_MAX) : 0,
+        .onscreen = onscreen,
+        .trigger = (g_aim_buttons & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0,
+        .auxiliary = (g_aim_buttons & SDL_BUTTON_MMASK) != 0,
+    });
 }
 
 static void play_pointer_tick(void)
@@ -1570,6 +1644,7 @@ static void ingame_menu(SDL_Window *win, bool paused, bool minimized)
     if (chihiro_link_active() && !overlay) {
         return;
     }
+    release_cabinet_pointer();
     if (chihiro_link_active()) {
         update_pads(false);
     } else {
@@ -1631,6 +1706,9 @@ static void ingame_menu(SDL_Window *win, bool paused, bool minimized)
     cfg_load(&global, path);
     snprintf(path, sizeof(path), "%sgames/%s.ini", g_data_dir, g_key);
     cfg_load_game(&game, path, g_chihiro);
+    if (g_chihiro) {
+        im_cabinet_overlay(&game, im_cabinet_of(g_key));
+    }
     resolve_game_input(&global, &game);
     pads_changed();
     apply_cfg(&global, &game, true);
@@ -2280,8 +2358,14 @@ static void handle_game_event(SDL_Window *win, GameWindowState *state, const SDL
         g_nw.height = event->window.data2;
         break;
     case SDL_EVENT_WINDOW_MINIMIZED:
+        release_cabinet_pointer();
+        set_game_minimized(state, true);
+        break;
     case SDL_EVENT_WINDOW_RESTORED:
-        set_game_minimized(state, event->type == SDL_EVENT_WINDOW_MINIMIZED);
+        set_game_minimized(state, false);
+        break;
+    case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+        release_cabinet_pointer();
         break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
         state->focused = true;
@@ -2290,6 +2374,7 @@ static void handle_game_event(SDL_Window *win, GameWindowState *state, const SDL
         break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         state->focused = false;
+        release_cabinet_pointer();
         nc_wheel_ffb_stop();
         mouse_hold(false);
         mods_released();
@@ -2298,13 +2383,28 @@ static void handle_game_event(SDL_Window *win, GameWindowState *state, const SDL
         }
         break;
     case SDL_EVENT_MOUSE_MOTION:
+        if (g_touch_down && !state->paused) {
+            cabinet_touch(win, event->motion.x, event->motion.y);
+        }
+        if (arcade_aim_active() && !state->paused && wheel_focused(state->focused)) {
+            cabinet_aim(win, event->motion.x, event->motion.y);
+        }
         if (g_mgrab && SDL_GetWindowRelativeMouseMode(win)) {
             im_mouse_move(event->motion.xrel, event->motion.yrel);  /* its own window's relative mode */
         }
         play_pointer(fabsf(event->motion.xrel) + fabsf(event->motion.yrel));
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
-        if (g_mgrab) {
+        if (arcade_aim_active()) {
+            if (!state->paused && wheel_focused(state->focused)) {
+                g_aim_buttons |= SDL_BUTTON_MASK(event->button.button);
+                cabinet_aim(win, event->button.x, event->button.y);
+            }
+        } else if (g_chihiro && im_cabinet_of(g_key) == IM_CAB_MAHJONG) {
+            if (event->button.button == SDL_BUTTON_LEFT && !state->paused) {
+                g_touch_down = cabinet_touch(win, event->button.x, event->button.y);
+            }
+        } else if (g_mgrab) {
             g_mbuttons |= SDL_BUTTON_MASK(event->button.button);
         } else if (g_map.mouse_stick && state->focused && !state->paused) {
             g_mgrab_win = win;
@@ -2314,6 +2414,16 @@ static void handle_game_event(SDL_Window *win, GameWindowState *state, const SDL
         play_pointer(2);
         break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
+        if (g_touch_down && event->button.button == SDL_BUTTON_LEFT) {
+            cabinet_touch(win, event->button.x, event->button.y);
+            release_cabinet_pointer();
+        }
+        if (arcade_aim_active()) {
+            g_aim_buttons &= ~SDL_BUTTON_MASK(event->button.button);
+            if (!state->paused && wheel_focused(state->focused)) {
+                cabinet_aim(win, event->button.x, event->button.y);
+            }
+        }
         g_mbuttons &= ~SDL_BUTTON_MASK(event->button.button);
         break;
     default:
@@ -2453,7 +2563,7 @@ static void run_game_window(SDL_Window *win)
 static void frame_parent(const char *disc)
 {
     const char *fv = opt_value("frame");
-    const bool game = (disc && strcmp(disc, "none")) || opt_flag("dash");
+    const bool game = (disc && strcmp(disc, "none")) || opt_flag("dash") || opt_flag("segaboot");
     if (!game || opt_flag("pick") || (fv && !strcmp(fv, "0"))) {
         return;
     }
@@ -2514,11 +2624,20 @@ int main(int argc, char *argv[])
     }
     exe_dir();
     read_ini();
+    {
+        /* Chihiro GD-ROMs: their games' files written once to the data folder */
+        char gd[MAX_PATH + 16];
+        snprintf(gd, sizeof(gd), "%sgdrom", g_data_dir);
+        nc_chihiro_gdrom_set_cache(gd);
+        /* Chihiro games' controls: one cabinet's shared, once */
+        im_cabinet_migrate();
+    }
     g_ncfg_args = g_nargs;
     const char *disc = NULL;
     for (int i = 1; i < argc; i++) {
         if (!disc && !strchr(argv[i], '=') && strcmp(argv[i], "uncap") && strcmp(argv[i], "relaunch") &&
-            strcmp(argv[i], "fullscreen") && strcmp(argv[i], "console") && strcmp(argv[i], "dash")) {
+            strcmp(argv[i], "fullscreen") && strcmp(argv[i], "console") && strcmp(argv[i], "dash") &&
+            strcmp(argv[i], "segaboot")) {
             disc = argv[i];
         } else {
             add_arg(argv[i]);
@@ -2577,7 +2696,11 @@ int main(int argc, char *argv[])
     /* "dash" with no disc: the Xbox dashboard from the hard disk's C: drive,
      * the tray empty (its Xbox Live account pages, its settings) */
     const bool xbox_dash = opt_flag("dash") && (!disc || !strcmp(disc, "none"));
-    if (!xbox_dash && (!disc || !strcmp(disc, "none"))) {
+    /* "segaboot" with no disc: a Chihiro with no game, SEGABOOT alone (its
+     * system menu, network and coin settings) */
+    const bool chihiro_bios = !xbox_dash && opt_flag("segaboot") && (!disc || !strcmp(disc, "none"));
+    const bool no_disc = xbox_dash || chihiro_bios;
+    if (!no_disc && (!disc || !strcmp(disc, "none"))) {
         if (opt_flag("pick")) {
             disc = pick_disc();
             if (!disc) {
@@ -2601,7 +2724,7 @@ int main(int argc, char *argv[])
         }
     }
     static char nbd_marker[MAX_PATH + 32];
-    if (!xbox_dash && nc_nbd_is_uri(disc)) {
+    if (!no_disc && nc_nbd_is_uri(disc)) {
         /* an NBD server's image (nbd://host:port/export: GDOX's drive, #236):
          * the disc is a marker file naming it, which every opening of the
          * disc reads to share the one connection (core/nbd_image.h) */
@@ -2613,8 +2736,17 @@ int main(int argc, char *argv[])
         nc_log("xbased-app", "disc from %s", disc);
         disc = nbd_marker;
     }
-    if (!xbox_dash) {
+    if (!no_disc) {
         snprintf(g_disc, sizeof(g_disc), "%s", disc);
+        if (nc_chihiro_gdrom_is(g_disc)) {
+            /* a Chihiro GD-ROM: its files in the cache, written the first time */
+            char gd[MAX_PATH * 2];
+            const char *why = nc_chihiro_gdrom_folder(g_disc, gd, sizeof(gd));
+            if (why) {
+                fatal_box("xbased", why);
+                return 1;
+            }
+        }
         char boot_file[MAX_PATH * 2];
         const bool chihiro_folder = nc_chihiro_boot_path(g_disc, boot_file, sizeof(boot_file), &g_chihiro_test);
         if (!chihiro_folder) {
@@ -2642,7 +2774,16 @@ int main(int argc, char *argv[])
         Config global, none;
         cfg_load(&global, path);
         memset(&none, 0, sizeof(none));
-        im_resolve(&g_map, &global, &none);
+        if (chihiro_bios) {
+            /* the cabinet's controls (TEST, SERVICE, coin) as a Chihiro game's */
+            g_chihiro = true;
+            snprintf(g_key, sizeof(g_key), "CH-BIOS");
+            snprintf(g_game_title, sizeof(g_game_title), "Chihiro (SEGABOOT)");
+            chihiro_wheel_set_game(g_key);
+            im_resolve_cabinet(&g_map, &global, &none);
+        } else {
+            im_resolve(&g_map, &global, &none);
+        }
     }
     char hdd[1024];
     const char *hv = opt_value("hdd");

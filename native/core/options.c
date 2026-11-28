@@ -81,6 +81,8 @@ bool nc_option(NcOptions *o, const char *arg)
     } else if ((v = value(arg, "chihiro.real_hw_speed="))) {
         o->boot.chihiro_real_hw_speed = !strcmp(v, "1");
     } else if (!strncmp(arg, "chihiro.", 8) && chihiro_coin_option(&o->boot.chihiro_coins, arg)) {
+    } else if (!strcmp(arg, "segaboot")) {
+        o->boot.chihiro_bios = true;         /* no disc either: the media board empty */
     } else if (!strcmp(arg, "dash")) {
         o->boot.dashboard = true;            /* no disc: the disc argument is "none" */
     } else if ((v = value(arg, "xcheat="))) {

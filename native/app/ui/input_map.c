@@ -259,8 +259,16 @@ ImCabinet im_cabinet_of(const char *key)
 /* OutRun 2's cabinet: steering, pedals, a two-way shift lever, START,
  * VIEW CHANGE, coin, TEST and SERVICE. Crazy Taxi's: the same with a D/R
  * lever and a JUMP button on it. */
+bool im_cabinet_has_wheel(ImCabinet cabinet)
+{
+    return cabinet != IM_CAB_MAHJONG && cabinet != IM_CAB_HOTD3;
+}
+
 bool im_cabinet_has(ImCabinet cabinet, int input)
 {
+    if (!im_cabinet_has_wheel(cabinet)) {
+        return input == IM_CAB_START || input == IM_CAB_COIN || input == IM_CAB_TEST || input == IM_CAB_SERVICE;
+    }
     return cabinet == IM_CAB_MAXIMUM_TUNE || (input != IM_CAB_INTRUDE && input != IM_CAB_CARD);
 }
 
@@ -399,6 +407,157 @@ void im_cabinet_bind(Config *game, const Config *global, int input, SDL_Keycode 
         current_pad = 0;
     }
     store_value(game, im_cabinet_controls[input].binding, current_key, current_pad);
+}
+
+/* ------------------------------------------------------------ shared by a cabinet */
+
+bool im_cabinet_shared_key(const char *key)
+{
+    static const char *const exact[] = {"chihiro.wheel", "chihiro.shifter", "chihiro.ffb", "chihiro.steer.invert",
+                                        "deadzone", "stick.antidz", "stick.range", "stick.linvert",
+                                        "trigger.deadzone", "trigger.full"};
+    static const char *const prefix[] = {"chihiro.bind.", "chihiro.wheel.", "chihiro.ffb."};
+    for (size_t i = 0; i < SDL_arraysize(exact); i++) {
+        if (!strcmp(key, exact[i])) {
+            return true;
+        }
+    }
+    for (size_t i = 0; i < SDL_arraysize(prefix); i++) {
+        if (!strncmp(key, prefix[i], strlen(prefix[i]))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void im_cabinet_path(ImCabinet cabinet, char *out, size_t n)
+{
+    static const char *const names[] = {
+        [IM_CAB_MAXIMUM_TUNE] = "MAXIMUM_TUNE", [IM_CAB_OUTRUN] = "OUTRUN", [IM_CAB_CRAZY_TAXI] = "CRAZY_TAXI",
+        [IM_CAB_MAHJONG] = "MAHJONG", [IM_CAB_HOTD3] = "HOTD3",
+    };
+    const char *name = (unsigned)cabinet < SDL_arraysize(names) && names[cabinet] ? names[cabinet] : "OTHER";
+    snprintf(out, n, "%sgames/CH-CAB-%s.ini", cfg_data_dir(), name);
+}
+
+bool im_cabinet_own_controls(const Config *game)
+{
+    const char *v = cfg_get(game, "chihiro.controls");
+    return v && !strcmp(v, "game");
+}
+
+void im_cabinet_overlay(Config *game, ImCabinet cabinet)
+{
+    char path[1100];
+    im_cabinet_path(cabinet, path, sizeof(path));
+    static Config shared;
+    cfg_load(&shared, path);
+    for (int i = 0; i < shared.n; i++) {
+        if (im_cabinet_shared_key(shared.key[i]) && !cfg_get(game, shared.key[i])) {
+            cfg_set(game, shared.key[i], shared.flag[i] ? "1" : shared.val[i]);
+        }
+    }
+}
+
+typedef struct {
+    char path[64][1100];
+    int n;
+} GameFiles;
+
+static SDL_EnumerationResult SDLCALL game_file(void *userdata, const char *dir, const char *name)
+{
+    GameFiles *f = userdata;
+    const size_t n = strlen(name);
+    if (f->n < (int)SDL_arraysize(f->path) && !strncmp(name, "CH-", 3) && strncmp(name, "CH-CAB-", 7) && n > 4 &&
+        !SDL_strcasecmp(name + n - 4, ".ini")) {
+        snprintf(f->path[f->n++], sizeof(f->path[0]), "%s%s", dir, name);
+    }
+    return SDL_ENUM_CONTINUE;
+}
+
+void im_cabinet_migrate(void)
+{
+    char games[1100];
+    snprintf(games, sizeof(games), "%sgames", cfg_data_dir());
+    static GameFiles files;
+    files.n = 0;
+    SDL_EnumerateDirectory(games, game_file, &files);
+    static Config game;
+    for (int cab = IM_CAB_MAXIMUM_TUNE; cab <= IM_CAB_HOTD3; cab++) {
+        char shared_path[1100];
+        im_cabinet_path((ImCabinet)cab, shared_path, sizeof(shared_path));
+        if (SDL_GetPathInfo(shared_path, NULL)) {
+            continue;                   /* this cabinet's are shared already */
+        }
+        /* its games with controls of their own, the one set last first */
+        int newest = -1;
+        SDL_Time newest_at = 0;
+        bool has[64] = {false};
+        for (int i = 0; i < files.n; i++) {
+            const char *base = strrchr(files.path[i], '/');
+            const char *base2 = strrchr(files.path[i], '\\');
+            base = base2 > base ? base2 : base;
+            if (im_cabinet_of(base ? base + 1 : files.path[i]) != (ImCabinet)cab) {
+                continue;
+            }
+            cfg_load(&game, files.path[i]);
+            if (im_cabinet_own_controls(&game)) {
+                continue;
+            }
+            for (int k = 0; k < game.n && !has[i]; k++) {
+                has[i] = im_cabinet_shared_key(game.key[k]);
+            }
+            SDL_PathInfo info;
+            if (has[i] && SDL_GetPathInfo(files.path[i], &info) && (newest < 0 || info.modify_time > newest_at)) {
+                newest = i;
+                newest_at = info.modify_time;
+            }
+        }
+        if (newest < 0) {
+            continue;
+        }
+        char backup[1200];
+        snprintf(backup, sizeof(backup), "%s/backup-controls", games);
+        SDL_CreateDirectory(backup);
+        static Config shared;
+        memset(&shared, 0, sizeof(shared));
+        snprintf(shared.path, sizeof(shared.path), "%s", shared_path);
+        cfg_load(&game, files.path[newest]);
+        for (int k = 0; k < game.n; k++) {
+            if (im_cabinet_shared_key(game.key[k])) {
+                cfg_set(&shared, game.key[k], game.flag[k] ? "1" : game.val[k]);
+            }
+        }
+        if (!cfg_save(&shared)) {
+            continue;                   /* the games keep theirs */
+        }
+        for (int i = 0; i < files.n; i++) {
+            if (!has[i]) {
+                continue;
+            }
+            const char *name = strrchr(files.path[i], '/');
+            const char *name2 = strrchr(files.path[i], '\\');
+            name = name2 > name ? name2 : name;
+            char copy[1400];
+            snprintf(copy, sizeof(copy), "%s/%s", backup, name ? name + 1 : files.path[i]);
+            if (!SDL_GetPathInfo(copy, NULL) && !SDL_CopyFile(files.path[i], copy)) {
+                continue;               /* no copy, no change */
+            }
+            cfg_load(&game, files.path[i]);
+            for (int k = game.n - 1; k >= 0; k--) {
+                char key[sizeof(game.key[0])];
+                snprintf(key, sizeof(key), "%s", game.key[k]);
+                if (im_cabinet_shared_key(key)) {
+                    cfg_unset(&game, key);
+                }
+            }
+            if (game.n) {
+                cfg_save(&game);
+            } else {
+                remove(files.path[i]);
+            }
+        }
+    }
 }
 
 void im_cabinet_reset(Config *game)

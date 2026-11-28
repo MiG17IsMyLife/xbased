@@ -57,7 +57,7 @@ static int opt_int(const char *name, int dflt)
 
 void chihiro_wheel_open(void)
 {
-    if (g_wheel.js) {
+    if (!im_cabinet_has_wheel(g_cabinet) || g_wheel.js) {
         return;
     }
     if (g_wait_for_previous && g_wait_for_previous()) {
@@ -119,6 +119,9 @@ bool chihiro_wheel_is(SDL_JoystickID id)
 
 bool chihiro_wheel_owns(SDL_JoystickID id, bool by_name)
 {
+    if (!im_cabinet_has_wheel(g_cabinet)) {
+        return false;
+    }
     if (chihiro_wheel_is(id) || (g_wheel.shifter && SDL_GetJoystickID(g_wheel.shifter) == id)) {
         return true;
     }
@@ -212,7 +215,7 @@ static void trace_wheel(void)
 
 void chihiro_wheel_poll(bool focused, bool running)
 {
-    if (!nc_chihiro_board_active()) {
+    if (!im_cabinet_has_wheel(g_cabinet) || !nc_chihiro_board_active()) {
         return;
     }
     if (!g_wheel.tried) {

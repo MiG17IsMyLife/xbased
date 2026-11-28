@@ -131,7 +131,7 @@ bool nc_xbox_boot_xbe(NcCore *c, int disc_fd, const NcBootOptions *boot, const N
             return false;
         }
         nc_mods_install(&c->disc);      /* the mods' files and XBE patches, the cheats */
-    } else if (!boot->dashboard && !boot->loadstate[0]) {
+    } else if (!boot->dashboard && !boot->chihiro_bios && !boot->loadstate[0]) {
         nc_hle_set_fatal(NC_FATAL_BOOT, "The game's file can't be opened.");
         return false;
     }

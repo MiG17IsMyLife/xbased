@@ -10,6 +10,7 @@
  *   0xC0  test menu XBE path, 32 bytes, zero-terminated
  */
 #include "native/core/chihiro_boot.h"
+#include "native/core/chihiro_gdrom.h"
 #include "native/core/fold_image.h"
 
 #include <stdint.h>
@@ -127,11 +128,12 @@ static const struct {
     {"SBHQ", "SBHQ", "Wangan Midnight Maximum Tune", NC_CHIHIRO_MAXIMUM_TUNE},
     {"SBKD", "SBKD", "Wangan Midnight Maximum Tune 2", NC_CHIHIRO_MAXIMUM_TUNE},
     {"SGBZ", "SGBZ", "OutRun 2", NC_CHIHIRO_OUTRUN},
-    /* OutRun 2's internal beta (XBE of 2003-09-10, boot.id dated
-     * 2003-09-09) has "GBZ\0"; the game never checks it. */
-    {{'G', 'B', 'Z', 0}, "SGBZ", "OutRun 2 (Beta)", NC_CHIHIRO_OUTRUN},
     {"SBJE", "SBJE", "OutRun 2 Special Tours", NC_CHIHIRO_OUTRUN},
     {"SBFY", "SBFY", "Crazy Taxi High Roller", NC_CHIHIRO_CRAZY_TAXI, true},
+    {"SBME", "SBME", "Sega Network Taisen Mahjong MJ3 Evolution", NC_CHIHIRO_MAHJONG},
+    {"SBFN", "SBFN", "The House of the Dead III", NC_CHIHIRO_HOTD3, true},
+    /* OutRun 2's internal beta (XBE of 2003-09-10, boot.id dated 2003-09-09). */
+    {{'G', 'B', 'Z', 0}, "SGBZ", "OutRun 2 (Beta)", NC_CHIHIRO_OUTRUN},
 };
 
 /* k_games' first entry for a game ID, -1 for a game xbased doesn't run. */
@@ -281,6 +283,10 @@ bool nc_chihiro_boot_path(const char *path, char *out, size_t cap, bool *test)
     }
     if (S_ISDIR(st.st_mode)) {
         return boot_in_dir(path, out, cap);
+    }
+    char gd[1024];
+    if (nc_chihiro_gdrom_is(path) && !nc_chihiro_gdrom_folder(path, gd, sizeof(gd))) {
+        return boot_in_dir(gd, out, cap);     /* a GD-ROM: its files in the cache */
     }
     const char *name = path + strlen(path);
     while (name > path && name[-1] != '/' && name[-1] != '\\') {

@@ -118,17 +118,35 @@ typedef enum {
     IM_CAB_MAXIMUM_TUNE = NC_CHIHIRO_MAXIMUM_TUNE,
     IM_CAB_OUTRUN = NC_CHIHIRO_OUTRUN,
     IM_CAB_CRAZY_TAXI = NC_CHIHIRO_CRAZY_TAXI,
+    IM_CAB_MAHJONG = NC_CHIHIRO_MAHJONG,
+    IM_CAB_HOTD3 = NC_CHIHIRO_HOTD3,
 } ImCabinet;
 ImCabinet im_cabinet_of(const char *key_or_game_id);
 /* False for a control the cabinet doesn't have (OutRun 2 and Crazy Taxi:
  * no card reader, no intrude button). */
 bool im_cabinet_has(ImCabinet cabinet, int input);
+bool im_cabinet_has_wheel(ImCabinet cabinet);
 /* The control's name on that cabinet (Crazy Taxi: D, R and JUMP). */
 enum UiStr im_cabinet_label(ImCabinet cabinet, int input);
 /* The control's default wheel button, 1-based, 0 none. */
 int im_cabinet_wheel_default(ImCabinet cabinet, int input);
 /* True if the cabinet has an H-pattern gear lever (Maximum Tune). */
 bool im_cabinet_has_gears(ImCabinet cabinet);
+
+/* The controls the games of one cabinet share (games/CH-CAB-<cabinet>.ini):
+ * the assignments, the wheel and its buttons, the shifter, force feedback,
+ * the gamepad's response. A game with chihiro.controls=game keeps its own.
+ * The settings read: the global ones, the cabinet's, the game's. */
+bool im_cabinet_shared_key(const char *key);
+void im_cabinet_path(ImCabinet cabinet, char *out, size_t n);
+/* True if the game (its settings) keeps its own controls. */
+bool im_cabinet_own_controls(const Config *game);
+/* The cabinet's shared controls added to game, under the game's own. */
+void im_cabinet_overlay(Config *game, ImCabinet cabinet);
+/* Once per cabinet with no shared file yet: the controls of the game set
+ * most lately become the cabinet's and leave every game's file (copies of
+ * those files go to games/backup-controls first). */
+void im_cabinet_migrate(void);
 
 enum { IM_CAB_WHEEL_STEER, IM_CAB_WHEEL_ACCEL, IM_CAB_WHEEL_BRAKE, IM_CAB_WHEEL_AXES };
 enum { IM_CAB_WHEEL_MAX_AXES = 32, IM_CAB_WHEEL_MAX_BUTTONS = 128 };

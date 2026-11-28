@@ -103,11 +103,10 @@ static void jvs_send(ChihiroUsbBoard *b, unsigned wire_len)
 
 void chihiro_qc_status(const ChihiroUsbBoard *b, uint8_t reply[8])
 {
-    /* Byte 1: the baseboard's DIP switches (a 0 bit is "on"). 0xcb is a
-     * 31 kHz landscape monitor, which SEGABOOT checks against boot.id.
+    /* Byte 1: the baseboard's DIP switches (a 0 bit is "on").
      * Bytes 2-3: 0x53 while the JVS board has no address yet, 0x52 once
      * it has one. */
-    reply[1] = 0xcb;
+    reply[1] = b->dip_switches;
     reply[2] = b->jvs.sense ? 0x53 : 0x52;
     reply[3] = b->jvs.sense ? 0 : 0x10;
 }

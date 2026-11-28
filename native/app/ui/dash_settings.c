@@ -242,11 +242,6 @@ static bool cur_chihiro(void)
     return D.cur && D.cur->g.chihiro;
 }
 
-static void fixed_row(List *l, enum UiStr label, enum UiStr value)
-{
-    list_row_fixed(l, T(label), T(value), T(S_H_CH_FIXED));
-}
-
 static void text_field(List *l, enum UiStr label, const char *key, const char *def);
 
 bool dash_chihiro_firmware(char *dir, size_t capacity)
@@ -272,45 +267,106 @@ bool dash_chihiro_firmware(char *dir, size_t capacity)
     return nc_chihiro_link_firmware(data, firmware, sizeof(firmware));
 }
 
-static void link_rows(List *l)
+/* Link play, for the games whose link xbased runs (Maximum Tune's). */
+bool dash_chihiro_link_supported(const char *key)
 {
-    list_heading(l, T(S_CH_LINK));
+    return im_cabinet_of(key) == IM_CAB_MAXIMUM_TUNE;
+}
+
+/* This cabinet's number on the link, 0 when the game plays alone. */
+static int link_cabinet(void)
+{
+    const char *v = cfg_get(&D.game, "chihiro.link");
+    if (!v) {
+        v = cfg_get(&D.global, "chihiro.link");
+    }
+    const int cabinet = v ? atoi(v) : 0;
+    return cabinet >= 1 && cabinet <= 4 ? cabinet : 0;
+}
+
+void dash_chihiro_link_state(char *out, size_t n)
+{
+    const int cabinet = link_cabinet();
+    if (cabinet) {
+        snprintf(out, n, T(S_CH_CABINET_N), cabinet);
+    } else {
+        snprintf(out, n, "%s", T(S_OFF));
+    }
+}
+
+/* The game's link play: on or off and its cabinet number (the game's own),
+ * then how the cabinets reach each other (the PC's, every game's). */
+void scr_chihiro_link(void)
+{
+    draw_header(T(S_CH_LINK), D.cur->g.title);
+    List l;
+    list_begin(&l, 74, 150, ui_w() - 148, dash_list_h(150, 58), 58);
     char dir[1100];
-    static char help[1600];
-    const bool firmware_available = dash_chihiro_firmware(dir, sizeof(dir));
-    snprintf(help, sizeof(help), T(S_H_CH_FIRMWARE), dir);
-    list_row_fixed(l, T(S_CH_FIRMWARE), T(firmware_available ? S_CH_FOUND : S_CH_MISSING), help);
-    if (!firmware_available) {
-        return;
+    static char firmware_help[1600];
+    const bool firmware = dash_chihiro_firmware(dir, sizeof(dir));
+    snprintf(firmware_help, sizeof(firmware_help), T(S_H_CH_FIRMWARE), dir);
+    if (!firmware) {
+        list_row_fixed(&l, T(S_CH_LINK_ENABLE), T(S_CH_LINK_NEEDS_FIRMWARE), firmware_help);
+    } else {
+        int cabinet = link_cabinet();
+        int delta = 0;
+        if (list_row(&l, T(S_CH_LINK_ENABLE), T(cabinet ? S_ON : S_OFF), &delta)) {
+            delta = 1;
+        }
+        if (list_selected(&l)) {
+            dash_help(T(S_H_CH_LINK_ENABLE), HELP_NEXT_START);
+        }
+        if (delta) {
+            cabinet = cabinet ? 0 : 1;
+            cfg_set(&D.game, "chihiro.link", cabinet ? "1" : "off");
+        }
+        if (cabinet) {
+            char number[8];
+            snprintf(number, sizeof(number), "%d", cabinet);
+            delta = 0;
+            if (list_row(&l, T(S_CH_CABINET), number, &delta)) {
+                delta = 1;
+            }
+            if (list_selected(&l)) {
+                dash_help(T(S_H_CH_LINK), HELP_NEXT_START);
+            }
+            if (delta) {
+                cabinet = (cabinet - 1 + (delta > 0 ? 1 : 3)) % 4 + 1;
+                snprintf(number, sizeof(number), "%d", cabinet);
+                cfg_set(&D.game, "chihiro.link", number);
+            }
+            /* the network: the PC's, so the global settings */
+            list_heading(&l, T(S_CH_LINK_NETWORK));
+            D.editing_game = false;
+            static const char *const transports[] = {"udp", "tcp"};
+            static const char *const transport_labels[] = {"UDP", "TCP"};
+            opt_choice(&l, S_CH_LINK_TRANSPORT, "chihiro.link_transport", transports, transport_labels, 2, "udp");
+            if (list_selected(&l)) {
+                dash_help(T(S_H_CH_LINK_TRANSPORT), HELP_NEXT_START);
+            }
+            text_field(&l, S_CH_LINK_SUBNET, "chihiro.link_subnet", "");
+            if (list_selected(&l)) {
+                dash_help(T(S_H_CH_LINK_SUBNET), HELP_NEXT_START);
+            }
+            text_field(&l, S_CH_LINK_IP, "chihiro.link_ip", "");
+            if (list_selected(&l)) {
+                dash_help(T(S_H_CH_LINK_IP), HELP_NEXT_START);
+            }
+            text_field(&l, S_CH_PEERS, "chihiro.peers", "");
+            if (list_selected(&l)) {
+                dash_help(T(S_H_CH_PEERS), HELP_NEXT_START);
+            }
+            D.editing_game = true;
+        }
     }
-    static const char *const lv[] = {"off", "1", "2", "3", "4"};
-    const char *ln[] = {T(S_OFF), "1", "2", "3", "4"};
-    opt_choice(l, S_CH_CABINET, "chihiro.link", lv, ln, 5, "off");
-    const char *link = cfg_get(&D.game, "chihiro.link");
-    if (!link) {
-        link = cfg_get(&D.global, "chihiro.link");
+    list_row_fixed(&l, T(S_CH_FIRMWARE), T(firmware ? S_CH_FOUND : S_CH_MISSING), firmware_help);
+    list_end(&l);
+    dash_help_draw();
+    if (D.in.back) {
+        dash_save_cfg();
+        dash_pop();
     }
-    if (!link || !strcmp(link, "off")) {
-        return;
-    }
-    static const char *const transports[] = {"udp", "tcp"};
-    static const char *const transport_labels[] = {"UDP", "TCP"};
-    opt_choice(l, S_CH_LINK_TRANSPORT, "chihiro.link_transport", transports, transport_labels, 2, "udp");
-    if (list_selected(l)) {
-        dash_help(T(S_H_CH_LINK_TRANSPORT), HELP_NEXT_START);
-    }
-    text_field(l, S_CH_LINK_SUBNET, "chihiro.link_subnet", "");
-    if (list_selected(l)) {
-        dash_help(T(S_H_CH_LINK_SUBNET), HELP_NEXT_START);
-    }
-    text_field(l, S_CH_LINK_IP, "chihiro.link_ip", "");
-    if (list_selected(l)) {
-        dash_help(T(S_H_CH_LINK_IP), HELP_NEXT_START);
-    }
-    text_field(l, S_CH_PEERS, "chihiro.peers", "");
-    if (list_selected(l)) {
-        dash_help(T(S_H_CH_PEERS), HELP_NEXT_START);
-    }
+    draw_hints(T(S_CHANGE), T(S_BACK), NULL, NULL);
 }
 
 /* Chihiro: the region the baseboard's EEPROM holds (1 Japan, 2 USA, 3 Export) */
@@ -332,44 +388,35 @@ static bool segaboot_present(void)
     const uint64_t now = SDL_GetTicks();
     if (!at || now - at >= 1000) {
         at = now;
-        char dir[1100], flash[1200];
-        dash_chihiro_firmware(dir, sizeof(dir));
-        present = nc_chihiro_flash_path(dir, flash, sizeof(flash));
+        present = dash_segaboot_installed();
     }
     return present;
 }
 
-static void segaboot_choice(List *l, const char *label, const char *key,
-                            const char *const *values, const char *const *names, int count)
+static void coin_choice(List *l, const char *label, const char *key, const char *const *values,
+                        const char *const *names, int count)
 {
-    if (segaboot_present()) {
-        list_row_fixed(l, label, T(S_CH_IN_TEST_MENU), T(S_H_CH_COIN_SEGABOOT));
-        return;
-    }
     opt_choice_named(l, label, key, values, names, count, "0");
     if (list_selected(l)) {
         dash_help(T(S_H_CH_COIN_SETTING), HELP_NEXT_START);
     }
 }
 
-static void segaboot_rows(List *l)
+/* A game's coins and prices. With SEGABOOT they are its test menu's and
+ * the game's, as on the cabinet: one row says so. */
+static void coin_rows(List *l)
 {
-    list_heading(l, T(S_CH_SEGABOOT));
-    region_row(l);
-    text_field(l, S_CH_MAIN_ID, "chihiro.main_id", "");
-    if (list_selected(l)) {
-        dash_help(T(S_H_CH_BOARD_ID), HELP_NEXT_START);
-    }
-    text_field(l, S_CH_MEDIA_ID, "chihiro.media_id", "");
-    if (list_selected(l)) {
-        dash_help(T(S_H_CH_BOARD_ID), HELP_NEXT_START);
+    list_heading(l, T(S_CH_COINS));
+    if (segaboot_present()) {
+        list_row_fixed(l, T(S_CH_COINS), T(S_CH_IN_TEST_MENU), T(S_H_CH_COIN_SEGABOOT));
+        return;
     }
     static const char *const values[] = {"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"};
     const char *const rates[] = {
         T(S_CH_BOARD_VALUE), "1 : 1", "2 : 1", "3 : 1", "4 : 1", "5 : 1",
         "1 : 2", "1 : 3", "1 : 4", "1 : 5", T(S_CH_FREE_PLAY),
     };
-    segaboot_choice(l, T(S_CH_COIN_RATE), "chihiro.coin_rate", values, rates, SDL_arraysize(rates));
+    coin_choice(l, T(S_CH_COIN_RATE), "chihiro.coin_rate", values, rates, SDL_arraysize(rates));
 
     const char *const costs[] = {T(S_CH_BOARD_VALUE), "1", "2", "3", "4", "5", "6", "7", "8", "9"};
     /* Prices in board-record and boot.id order. */
@@ -393,7 +440,7 @@ static void segaboot_rows(List *l)
             continue;
         }
         const char *label = maximum_tune || i < 2 ? T(rows[i].label) : name;
-        segaboot_choice(l, label, rows[i].key, values, costs, SDL_arraysize(costs));
+        coin_choice(l, label, rows[i].key, values, costs, SDL_arraysize(costs));
     }
 }
 
@@ -450,13 +497,53 @@ static void cache_rows(List *l)
     }
 }
 
+/* The Chihiro tab: only what every Chihiro game shares (a game may have
+ * its own region); the controls are each cabinet's. */
+static void chihiro_tab(List *l)
+{
+    char dir[1100], flash[1200];
+    static char help[1600];
+    dash_chihiro_firmware(dir, sizeof(dir));
+    text_field(l, S_CH_DATA_DIR, "chihiro.data", dir);
+    if (list_selected(l)) {
+        dash_help(T(S_H_CH_DATA_DIR), HELP_NEXT_START);
+    }
+    snprintf(help, sizeof(help), T(S_H_CH_FLASH), dir);
+    const bool segaboot = nc_chihiro_flash_path(dir, flash, sizeof(flash));
+    list_row_fixed(l, T(S_CH_FLASH), T(segaboot ? S_CH_FLASH_FOUND : S_CH_FLASH_MISSING), help);
+    if (list_row(l, T(S_OPEN_SEGABOOT), segaboot ? NULL : T(S_NOT_INSTALLED), NULL)) {
+        dash_open_segaboot();
+    }
+    if (list_selected(l)) {
+        dash_help(T(S_H_OPEN_SEGABOOT), HELP_NOW);
+    }
+
+    list_heading(l, T(S_CH_BOARDS));
+    region_row(l);
+    text_field(l, S_CH_MAIN_ID, "chihiro.main_id", "");
+    if (list_selected(l)) {
+        dash_help(T(S_H_CH_BOARD_ID), HELP_NEXT_START);
+    }
+    text_field(l, S_CH_MEDIA_ID, "chihiro.media_id", "");
+    if (list_selected(l)) {
+        dash_help(T(S_H_CH_BOARD_ID), HELP_NEXT_START);
+    }
+
+    /* the wheel and force feedback are each cabinet's (a game's controls) */
+    list_heading(l, T(S_CONTROLS));
+    opt_bool(l, S_CH_FOCUS_INPUT, "chihiro.focus_input", false, false);
+    if (list_selected(l)) {
+        dash_help(T(S_H_CH_FOCUS_INPUT), HELP_NEXT_START);
+    }
+}
+
 void scr_settings(void)
 {
     const float W = ui_w(), H = ui_h();
     draw_header(T(S_SETTINGS), NULL);
-    static const enum UiStr tabs[] = {S_VIDEO, S_AUDIO, S_SYSTEM, S_INTERFACE, S_CONTROLS, S_HOTKEYS};
+    static const enum UiStr tabs[] = {S_VIDEO, S_AUDIO, S_SYSTEM, S_INTERFACE, S_CONTROLS, S_HOTKEYS, S_CHIHIRO};
     D.editing_game = false;
-    tab_bar(tabs, 6);
+    tab_bar(tabs, SDL_arraysize(tabs));
     List l;
     /* the rows end above the selected one's help (dash_help) */
     list_begin(&l, 74, 190, W - 148, dash_list_h(190, 58), 58);
@@ -719,6 +806,9 @@ void scr_settings(void)
             }
         }
         break;
+    case 6:
+        chihiro_tab(&l);
+        break;
     }
     list_end(&l);
     dash_help_draw();   /* the selected row's, under the list */
@@ -758,6 +848,7 @@ static void reset_game(Dash *d)
 
 void scr_game_settings(void)
 {
+    dash_cabinet_edit_end();    /* the game's own file, not its cabinet's */
     const float W = ui_w(), H = ui_h();
     draw_header(T(S_GAME_SETTINGS), D.cur->g.title);
     D.editing_game = true;
@@ -766,21 +857,21 @@ void scr_game_settings(void)
     (void)H;
     const bool chihiro = cur_chihiro();
     if (chihiro) {
+        /* the cabinet's settings this game has its own of (the others, and
+         * these for every game, on the Chihiro tab) */
         const ImCabinet cabinet = im_cabinet_of(D.cur->g.key);
+        list_heading(&l, T(S_CH_CABINET_SETTINGS));
+        region_row(&l);
         if (nc_chihiro_board_active() && im_cabinet_has(cabinet, IM_CAB_CARD)) {
             card_row(&l);
         }
-        /* OutRun 2's link isn't emulated yet. */
-        if (cabinet == IM_CAB_MAXIMUM_TUNE) {
-            link_rows(&l);
-        }
-        segaboot_rows(&l);
 #if defined(__x86_64__)
         opt_bool(&l, S_CH_REAL_HW_SPEED, "chihiro.real_hw_speed", false, false);
         if (list_selected(&l)) {
             dash_help(T(S_H_CH_REAL_HW_SPEED), HELP_NEXT_START);
         }
 #endif
+        coin_rows(&l);
     }
     list_heading(&l, T(S_VIDEO));
     rows_video(&l);
@@ -796,9 +887,7 @@ void scr_game_settings(void)
     /* the sound: a game mixed louder or quieter than the others has its own
      * volume (#336) */
     list_heading(&l, T(S_AUDIO));
-    if (chihiro) {
-        fixed_row(&l, S_AUDIO_OUTPUT, S_CH_STEREO);
-    } else {
+    if (!chihiro) {
         static const char *av[] = {"stereo", "5.1"};
         const char *an[] = {T(S_STEREO), T(S_SURROUND51)};
         opt_choice(&l, S_AUDIO_OUTPUT, "audio", av, an, 2, "stereo");
@@ -807,13 +896,7 @@ void scr_game_settings(void)
     opt_bool(&l, S_HRTF, "hrtf", true, false);
     opt_bool(&l, S_MUTE_BG, "mutebg", true, false);
     list_heading(&l, T(S_SYSTEM));
-    if (chihiro) {
-        fixed_row(&l, S_CONSOLE_LANG, S_CH_LANG);
-        fixed_row(&l, S_WIDESCREEN, S_CH_WIDE);
-        list_row_fixed(&l, T(S_PAL_GAMES), "60 Hz", T(S_H_CH_FIXED));
-        fixed_row(&l, S_RAM_SIZE, S_CH_RAM);
-        fixed_row(&l, S_DISC_SPEED, S_CH_DISC);
-    } else {
+    if (!chihiro) {
         rows_language(&l);
         opt_videoflag(&l, S_WIDESCREEN, 0x10000);
         rows_pal(&l);
@@ -832,9 +915,7 @@ void scr_game_settings(void)
         const char *sn[] = {T(S_SHADERS_HYBRID), T(S_SHADERS_ASYNC), T(S_SHADERS_SYNC)};
         opt_choice(&l, S_SHADERS_MODE, "shaders", sv, sn, 3, "hybrid");
     }
-    if (chihiro) {
-        fixed_row(&l, S_CACHE_CLEAR, S_CH_NONE);
-    } else {
+    if (!chihiro) {
         cache_rows(&l);
     }
     if (list_row(&l, T(S_RESET_GAME), NULL, NULL)) {
@@ -1531,43 +1612,6 @@ void scr_states(void)
 
 /* ------------------------------------------------------------ controls */
 
-static void cabinet_controls(void)
-{
-    draw_header(T(S_CH_CONTROLS), D.cur->g.title);
-    List l;
-    list_begin(&l, 74, 150, ui_w() - 148, ui_h() - 244, 52);
-    if (list_row(&l, T(S_CH_WHEEL), NULL, NULL)) {
-        dash_push(SCR_CABINET_WHEEL);
-    }
-    if (list_row(&l, T(S_CH_TUNING), NULL, NULL)) {
-        dash_push(SCR_CABINET_TUNING);
-    }
-    const ImCabinet cabinet = im_cabinet_of(D.cur->g.key);
-    for (int input = 0; input < IM_CAB_INPUTS; input++) {
-        if (!im_cabinet_has(cabinet, input)) {
-            continue;
-        }
-        char value[96];
-        im_cabinet_binding_name(&D.global, &D.game, input, value, sizeof(value));
-        if (list_row(&l, T(im_cabinet_label(cabinet, input)), value, NULL)) {
-            D.remap_target = input;
-            D.remap_since = ui_time();
-            dash_push(SCR_REMAP);
-        }
-        if (list_selected(&l) && D.in.x) {
-            im_cabinet_bind(&D.game, &D.global, input, SDLK_UNKNOWN, -1, 0);
-        }
-    }
-    if (list_row(&l, T(S_RESET_DEFAULTS), NULL, NULL)) {
-        im_cabinet_reset(&D.game);
-    }
-    list_end(&l);
-    if (D.in.back) {
-        dash_pop();
-    }
-    draw_hints(T(S_REMAP), T(S_BACK), T(S_DELETE), NULL);
-}
-
 void scr_cabinet_tuning(void)
 {
     draw_header(T(S_CH_TUNING), D.cur->g.title);
@@ -1712,66 +1756,170 @@ static void wheel_device_row(List *l, bool shifter)
     SDL_free(ids);
 }
 
-void scr_cabinet_wheel(void)
+/* A Chihiro game's controls are its cabinet's, shared with the cabinet's
+ * other games (games/CH-CAB-<cabinet>.ini), unless it keeps its own
+ * (chihiro.controls=game). While the screen is up D.game holds the file
+ * edited, the game's own set aside. */
+static Config g_game_aside;
+static bool g_editing_cabinet;
+
+static void cabinet_edit_begin(void)
 {
-    draw_header(T(S_CH_WHEEL), D.cur->g.title);
+    if (g_editing_cabinet || im_cabinet_own_controls(&D.game)) {
+        return;
+    }
+    g_game_aside = D.game;
+    char path[1100];
+    im_cabinet_path(im_cabinet_of(D.cur->g.key), path, sizeof(path));
+    cfg_load(&D.game, path);
+    g_editing_cabinet = true;
+}
+
+void dash_cabinet_edit_end(void)
+{
+    if (!g_editing_cabinet) {
+        return;
+    }
+    dash_save_cfg();
+    D.game = g_game_aside;
+    g_editing_cabinet = false;
+}
+
+/* Back to the cabinet's controls: the game's own go. */
+static void controls_share(Dash *d)
+{
+    for (int k = d->game.n - 1; k >= 0; k--) {
+        char key[sizeof(d->game.key[0])];
+        snprintf(key, sizeof(key), "%s", d->game.key[k]);
+        if (im_cabinet_shared_key(key) || !strcmp(key, "chihiro.controls")) {
+            cfg_unset(&d->game, key);
+        }
+    }
+    dash_save_cfg();
+    cabinet_edit_begin();
+}
+
+/* This game's own: a copy of the cabinet's to start from. */
+static void controls_own(void)
+{
+    static Config shared;
+    shared = D.game;
+    dash_cabinet_edit_end();
+    for (int k = 0; k < shared.n; k++) {
+        if (im_cabinet_shared_key(shared.key[k])) {
+            cfg_set(&D.game, shared.key[k], shared.flag[k] ? "1" : shared.val[k]);
+        }
+    }
+    cfg_set(&D.game, "chihiro.controls", "game");
+    dash_save_cfg();
+}
+
+static void cabinet_controls(void)
+{
+    cabinet_edit_begin();
+    draw_header(T(S_CH_CONTROLS), D.cur->g.title);
     List l;
     list_begin(&l, 74, 150, ui_w() - 148, ui_h() - 244, 52);
-    wheel_device_row(&l, false);
-    opt_bool(&l, S_CH_FFB, "chihiro.ffb", false, false);
-    if (list_selected(&l)) {
-        const bool sprung = im_cabinet_of(D.cur->g.key) == IM_CAB_CRAZY_TAXI;
-        dash_help(T(sprung ? S_H_CH_FFB_SPRING : S_H_CH_FFB), HELP_NEXT_START);
-    }
-    opt_int(&l, S_CH_FFB_STRENGTH, "chihiro.ffb.strength", 0, 100, 5, NC_WHEEL_FFB_STRENGTH_DEFAULT, "%");
-    bool slider = list_selected(&l);
-    opt_int(&l, S_CH_FFB_DEADBAND, "chihiro.ffb.deadband", 0, 100, 1, NC_WHEEL_FFB_DEADBAND_DEFAULT, "%");
-    slider |= list_selected(&l);
-    opt_bool(&l, S_CH_FFB_INVERT, "chihiro.ffb.invert", false, false);
-    bool binding = false;
-    list_heading(&l, T(S_CH_WHEEL_AXES));
-    for (int i = 0; i < IM_CAB_WHEEL_AXES; i++) {
-        const ImCabinetAxis *axis = &im_cabinet_axes[i];
-        wheel_binding_row(&l, T(axis->label), axis->option, axis->default_axis, true);
-        binding |= list_selected(&l);
-        if (axis->invert_option) {
-            static const char *const modes[] = {"auto", "0", "1"};
-            const char *labels[] = {T(S_AUTO), T(S_OFF), T(S_ON)};
-            opt_choice(&l, axis->invert_label, axis->invert_option, modes, labels, 3, "auto");
-            if (list_selected(&l)) {
-                dash_help(T(S_H_CH_PEDAL_INVERT), HELP_NEXT_START);
-            }
-        }
-    }
-    list_heading(&l, T(S_CH_WHEEL_BUTTONS));
     const ImCabinet cabinet = im_cabinet_of(D.cur->g.key);
-    for (int i = 0; i < IM_CAB_INPUTS; i++) {
-        const ImCabinetControl *control = &im_cabinet_controls[i];
-        if (control->wheel_button && im_cabinet_has(cabinet, i)) {
-            wheel_binding_row(&l, T(im_cabinet_label(cabinet, i)), control->wheel_button,
-                              im_cabinet_wheel_default(cabinet, i), false);
-            binding |= list_selected(&l);
-        }
+    bool slider = false, binding = false;
+
+    int delta = 0;
+    const bool own = !g_editing_cabinet;
+    if (list_row(&l, T(S_CH_CONTROLS_FOR), T(own ? S_CH_CONTROLS_GAME : S_CH_CONTROLS_CABINET), &delta)) {
+        delta = 1;
     }
-    if (im_cabinet_has_gears(cabinet)) {
-        list_heading(&l, T(S_CH_GEARS));
-        wheel_device_row(&l, true);
+    if (list_selected(&l)) {
+        dash_help(T(S_H_CH_CONTROLS_FOR), HELP_NEXT_START);
+    }
+    if (delta && own) {
+        dash_ask(T(S_CH_CONTROLS_SHARE_ASK), controls_share);
+    } else if (delta) {
+        controls_own();
+    }
+
+    if (im_cabinet_has_wheel(cabinet)) {
+        list_heading(&l, T(S_CH_WHEEL));
+        wheel_device_row(&l, false);
+        opt_bool(&l, S_CH_FFB, "chihiro.ffb", false, false);
         if (list_selected(&l)) {
-            dash_help(T(S_H_CH_SHIFTER_DEVICE), HELP_NEXT_START);
+            const bool sprung = cabinet == IM_CAB_CRAZY_TAXI;
+            dash_help(T(sprung ? S_H_CH_FFB_SPRING : S_H_CH_FFB), HELP_NEXT_START);
         }
-        for (int gear = 1; gear <= 6; gear++) {
-            char label[48], key[32];
-            snprintf(label, sizeof(label), T(S_CH_GEAR), gear);
-            snprintf(key, sizeof(key), "chihiro.wheel.gear%d", gear);
-            wheel_binding_row(&l, label, key, 0, false);
-            if (list_selected(&l)) {
-                binding = true;
-                dash_help(T(S_H_CH_GEAR), HELP_NEXT_START);
+        opt_int(&l, S_CH_FFB_STRENGTH, "chihiro.ffb.strength", 0, 100, 5, NC_WHEEL_FFB_STRENGTH_DEFAULT, "%");
+        slider |= list_selected(&l);
+        opt_int(&l, S_CH_FFB_DEADBAND, "chihiro.ffb.deadband", 0, 100, 1, NC_WHEEL_FFB_DEADBAND_DEFAULT, "%");
+        slider |= list_selected(&l);
+        opt_bool(&l, S_CH_FFB_INVERT, "chihiro.ffb.invert", false, false);
+
+        list_heading(&l, T(S_CH_WHEEL_AXES));
+        for (int i = 0; i < IM_CAB_WHEEL_AXES; i++) {
+            const ImCabinetAxis *axis = &im_cabinet_axes[i];
+            wheel_binding_row(&l, T(axis->label), axis->option, axis->default_axis, true);
+            binding |= list_selected(&l);
+            if (axis->invert_option) {
+                static const char *const modes[] = {"auto", "0", "1"};
+                const char *labels[] = {T(S_AUTO), T(S_OFF), T(S_ON)};
+                opt_choice(&l, axis->invert_label, axis->invert_option, modes, labels, 3, "auto");
+                if (list_selected(&l)) {
+                    dash_help(T(S_H_CH_PEDAL_INVERT), HELP_NEXT_START);
+                }
             }
         }
+        list_heading(&l, T(S_CH_WHEEL_BUTTONS));
+        for (int i = 0; i < IM_CAB_INPUTS; i++) {
+            const ImCabinetControl *control = &im_cabinet_controls[i];
+            if (control->wheel_button && im_cabinet_has(cabinet, i)) {
+                wheel_binding_row(&l, T(im_cabinet_label(cabinet, i)), control->wheel_button,
+                                  im_cabinet_wheel_default(cabinet, i), false);
+                binding |= list_selected(&l);
+            }
+        }
+        if (im_cabinet_has_gears(cabinet)) {
+            list_heading(&l, T(S_CH_GEARS));
+            wheel_device_row(&l, true);
+            if (list_selected(&l)) {
+                dash_help(T(S_H_CH_SHIFTER_DEVICE), HELP_NEXT_START);
+            }
+            for (int gear = 1; gear <= 6; gear++) {
+                char label[48], key[32];
+                snprintf(label, sizeof(label), T(S_CH_GEAR), gear);
+                snprintf(key, sizeof(key), "chihiro.wheel.gear%d", gear);
+                wheel_binding_row(&l, label, key, 0, false);
+                if (list_selected(&l)) {
+                    binding = true;
+                    dash_help(T(S_H_CH_GEAR), HELP_NEXT_START);
+                }
+            }
+        }
+    }
+
+    list_heading(&l, T(S_CH_KEYS_PADS));
+    for (int input = 0; input < IM_CAB_INPUTS; input++) {
+        if (!im_cabinet_has(cabinet, input)) {
+            continue;
+        }
+        char value[96];
+        im_cabinet_binding_name(&D.global, &D.game, input, value, sizeof(value));
+        if (list_row(&l, T(im_cabinet_label(cabinet, input)), value, NULL)) {
+            D.remap_target = input;
+            D.remap_since = ui_time();
+            dash_push(SCR_REMAP);
+        }
+        binding |= list_selected(&l);
+        if (list_selected(&l) && D.in.x) {
+            im_cabinet_bind(&D.game, &D.global, input, SDLK_UNKNOWN, -1, 0);
+        }
+    }
+    if (im_cabinet_has_wheel(cabinet) && list_row(&l, T(S_CH_TUNING), NULL, NULL)) {
+        dash_push(SCR_CABINET_TUNING);
+    }
+    if (list_row(&l, T(S_RESET_DEFAULTS), NULL, NULL)) {
+        im_cabinet_reset(&D.game);
     }
     list_end(&l);
+    dash_help_draw();
     if (D.in.back) {
+        dash_cabinet_edit_end();
         dash_save_cfg();
         dash_pop();
     }

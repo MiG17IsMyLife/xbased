@@ -32,6 +32,13 @@ typedef struct NcChihiroInput {
 /* The controller's state (call from the UI thread, any time). */
 void nc_chihiro_board_input(const NcChihiroInput *in);
 
+typedef struct NcChihiroAim {
+    uint16_t x, y;              /* 0 .. 65535, origin at the upper left */
+    bool onscreen, trigger, auxiliary, start;
+} NcChihiroAim;
+
+void nc_chihiro_board_aim(unsigned player, const NcChihiroAim *aim);
+
 /* A host wheel's state. With axes true, its steering and pedals replace
  * the controller's; its buttons are always added to the controller's. */
 void nc_chihiro_board_wheel(bool axes, const NcChihiroInput *in);

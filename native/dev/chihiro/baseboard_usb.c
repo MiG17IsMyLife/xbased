@@ -186,6 +186,7 @@ void chihiro_usb_init(ChihiroUsbBoard *b, bool qc)
     b->eeprom[0] = 0xb2;
     memcpy(b->eeprom + 1, desc + 8, 6);
     if (qc) {
+        b->dip_switches = 0xcb;
         /* The cabinet's region (here Japan) and its bitwise complement,
          * which the game checks. board.c may change it. */
         b->eeprom[0x1f00] = 1;

@@ -22,6 +22,12 @@ enum {
     DIMM_SYSTEM = 0x0102,
     DIMM_SERIAL = 0x0103,
     NET_CAPACITY = 0x0104,
+    NET_BIND = 0x0402,
+    NET_CLOSE = 0x0403,
+    NET_GETHOSTBYNAME = 0x0405,
+    NET_LISTEN = 0x0408,
+    NET_SOCKET = 0x040b,
+    NET_SETSOCKOPT = 0x040e,
     NET_INTERFACE = 0x0415,
     NET_LINK_STATE = 0x0601,
     NET_PEER_COUNT = 0x0602,
@@ -71,10 +77,21 @@ static bool dimm_query(bool network, unsigned dimm_factor, uint16_t operation, u
     }
 }
 
+void nc_chihiro_media_test_report(uint32_t message[8], uint16_t seq, int percent)
+{
+    memset(message, 0, 8 * sizeof(*message));
+    message[0] = NC_CHIHIRO_MEDIA_TEST_PROGRESS << 16 | seq;
+    message[1] = percent < 100 ? 1 : 2;     /* 1 checking, 2 good */
+    message[2] = (uint32_t)percent;
+}
+
 bool nc_chihiro_media_exchange(unsigned dimm_factor, const uint32_t command[8], uint32_t reply[8])
 {
     memset(reply, 0, 8 * sizeof(*reply));
-    if (!command[0] || !dimm_query(false, dimm_factor, (uint16_t)(command[0] >> 16), reply)) {
+    const uint16_t operation = (uint16_t)(command[0] >> 16);
+    if (operation == NC_CHIHIRO_MEDIA_TEST && command[0]) {
+        reply[1] = command[1];      /* which test; lpc.c reports its progress */
+    } else if (!command[0] || !dimm_query(false, dimm_factor, operation, reply)) {
         return false;
     }
     reply[0] = command[0] | 0x80000000u;
@@ -95,6 +112,17 @@ bool nc_chihiro_net_exchange(unsigned dimm_factor, const uint32_t command[8], ui
         case NET_CAPACITY:
             reply[1] = NET_PACKET_LIMIT;
             break;
+        /* The built-in board has a local socket interface with no cable.
+         * Its socket setup succeeds but there is no remote host to reach. */
+        case NET_SOCKET:
+        case NET_SETSOCKOPT:
+        case NET_BIND:
+        case NET_LISTEN:
+        case NET_GETHOSTBYNAME:
+            break;
+        case NET_CLOSE:             /* there are no open peer sockets */
+            reply[1] = UINT32_MAX;
+            break;
         case NET_INTERFACE:
             /* A cabinet playing alone has no link partner: the request
              * is echoed back after 1 s. */
@@ -107,6 +135,9 @@ bool nc_chihiro_net_exchange(unsigned dimm_factor, const uint32_t command[8], ui
             break;                  /* all zero: no link, no peers */
         case NET_POLL:
             reply[2] = command[2];
+            break;
+        case NC_CHIHIRO_MEDIA_TEST:
+            reply[1] = command[1];  /* which test; lpc_net.c reports its progress */
             break;
         case NET_PING:
             /* No one to answer: all ones, sent after the wait the ping

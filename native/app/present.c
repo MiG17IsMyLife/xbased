@@ -230,10 +230,27 @@ static void place(uint32_t fw, uint32_t fh, uint32_t ww, uint32_t wh, float *sx,
     *sy *= ky;
 }
 
+static float g_cur_sx = -1.0f, g_cur_sy, g_from_sx, g_from_sy;
+static float g_clip_x, g_clip_y;
+
+bool nc_present_sd_point(unsigned width, unsigned height, float *x, float *y)
+{
+    if (!width || !height || g_cur_sx <= 0.0f || g_cur_sy <= 0.0f) {
+        return false;
+    }
+    const float px = 2.0f * *x / (float)width - 1.0f;
+    const float py = 2.0f * *y / (float)height - 1.0f;
+    if (px < -g_clip_x || px > g_clip_x || py < -g_clip_y || py > g_clip_y) {
+        return false;
+    }
+    *x = 0.5f + 0.5f * px / g_cur_sx;
+    *y = 0.5f + 0.5f * py / g_cur_sy;
+    return *x >= 0.0f && *x <= 1.0f && *y >= 0.0f && *y <= 1.0f;
+}
+
 /* A change of the shape chosen (Settings, the in-game menu's over the
  * picture) eases the frame into its new place over a fifth of a second
  * instead of jumping; the frame's own changes (a game's mode) don't. */
-static float g_cur_sx = -1.0f, g_cur_sy, g_from_sx, g_from_sy;
 static uint64_t g_tween_t0;
 static int g_shape = -1;
 
@@ -346,7 +363,9 @@ bool nc_present_frame(struct ANativeWindow *win)
          * it (a 4:3 game's edges in a wide window stayed in sight) */
         float kx, ky;
         growth(&kx, &ky);
-        hle_present_set_clip(kx > 1.0f ? sx / kx : 1.0f, ky > 1.0f ? sy / ky : 1.0f);
+        g_clip_x = kx > 1.0f ? sx / kx : 1.0f;
+        g_clip_y = ky > 1.0f ? sy / ky : 1.0f;
+        hle_present_set_clip(g_clip_x, g_clip_y);
         __atomic_store_n(&g_shown, true, __ATOMIC_RELAXED);
     }
     hle_present_set_osd(g_show_fps ? (g_fps > 0 ? g_fps : 0.01f) : 0);

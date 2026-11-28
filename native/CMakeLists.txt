@@ -99,6 +99,7 @@ add_library(nc_chihiro STATIC
   dev/chihiro/baseboard_usb.c
   dev/chihiro/baseboard_qc.c
   dev/chihiro/baseboard_sc.c
+  dev/chihiro/elo_touch.c
   dev/chihiro/coin_settings.c
   dev/chihiro/jvs.c
   dev/chihiro/crp1231.c
@@ -145,6 +146,7 @@ add_library(xbased_native STATIC
   core/memscan.c
   core/core.c
   core/chihiro_boot.c
+  core/chihiro_gdrom.c
   core/xbox_boot.c
   core/mmio.c
   core/irq.c

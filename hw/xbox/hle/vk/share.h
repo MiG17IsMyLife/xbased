@@ -85,7 +85,7 @@ typedef struct HleShareSrc {
 } HleShareSrc;
 
 typedef struct HleShareMouse {
-    uint32_t type;                     /* 1 move, 2 button down, 3 button up, 4 wheel, 5 a held mouse's move */
+    uint32_t type;                     /* 1 move, 2 down, 3 up, 4 wheel, 5 raw move, 6 leave */
     int32_t x, y;                      /* client pixels (5: the move, raw) */
     int32_t button, wheel;             /* SDL_BUTTON_*, wheel steps (x120 -> 1) */
 } HleShareMouse;

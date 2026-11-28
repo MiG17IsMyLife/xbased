@@ -78,6 +78,13 @@ pthread_mutex_t chihiro_lpc_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool g_type1;                /* a Type-1 (FPGA) board, not a Type-3 */
 static uint8_t g_type1_box[2 * TYPE1_SECTOR];   /* the reply sector, then the command's */
 
+/* SEGABOOT's MEDIA BOARD TEST of the DIMM (media.h): a report each
+ * TEST_STEP_NS until it is good. */
+#define TEST_STEP_NS 250000000u     /* 5 % each: 5 s in all */
+static int g_test_percent = -1;     /* the next report's, -1: no test running */
+static uint64_t g_test_at;          /* when it is due */
+static uint16_t g_test_seq;
+
 static unsigned g_unknown;          /* accesses logged as not modelled */
 static bool g_asic;                 /* the real media board firmware runs */
 static uint8_t g_fw_upload[FW_UPLOAD_SIZE];
@@ -138,6 +145,19 @@ void nc_chihiro_lpc_reset(unsigned dimm_factor)
     pthread_mutex_unlock(&chihiro_lpc_lock);
 }
 
+/* The next progress report of a running test, once the game has taken
+ * the last message out of the mailbox. */
+static void test_progress(uint64_t now)
+{
+    if (g_test_percent < 0 || now < g_test_at || chihiro_lpc.resp[0] || chihiro_lpc.raise_at_ns) {
+        return;
+    }
+    nc_chihiro_media_test_report(chihiro_lpc.resp, ++g_test_seq, g_test_percent);
+    raise_message();
+    g_test_percent = g_test_percent < 100 ? g_test_percent + 5 : -1;
+    g_test_at = now + TEST_STEP_NS;
+}
+
 void nc_chihiro_lpc_frame(void)
 {
     pthread_mutex_lock(&chihiro_lpc_lock);
@@ -148,6 +168,9 @@ void nc_chihiro_lpc_frame(void)
         raise_message();
     }
     const uint64_t now = nc_ke_now_ns();
+    if (!g_asic) {
+        test_progress(now);
+    }
     if (chihiro_lpc.raise_at_ns && now >= chihiro_lpc.raise_at_ns) {
         chihiro_lpc.raise_at_ns = 0;
         chihiro_lpc.e0 |= 0x01;
@@ -175,6 +198,10 @@ static void ring(void)
     const bool answered = g_asic ? chihiro_asic_mailbox_exchange(chihiro_lpc.cmd, msg)
                                  : nc_chihiro_media_exchange(chihiro_lpc.dimm_factor, chihiro_lpc.cmd, msg);
     if (answered) {
+        if (!g_asic && (chihiro_lpc.cmd[0] >> 16) == NC_CHIHIRO_MEDIA_TEST) {
+            g_test_percent = 0;     /* the test starts: its reports follow */
+            g_test_at = nc_ke_now_ns() + TEST_STEP_NS;
+        }
         memcpy(chihiro_lpc.resp, msg, sizeof(msg));
         raise_message();
     } else if (!g_asic && chihiro_lpc.cmd[0] && !(chihiro_lpc.cmd[0] & 0x80000000u)) {

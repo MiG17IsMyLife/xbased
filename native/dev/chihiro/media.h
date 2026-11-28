@@ -37,6 +37,15 @@ bool nc_chihiro_media_exchange(unsigned dimm_factor, const uint32_t command[8], 
 bool nc_chihiro_net_exchange(unsigned dimm_factor, const uint32_t command[8], uint32_t reply[8],
                              uint32_t *delay_ms);
 
+/* SEGABOOT's MEDIA BOARD TEST: the test command (word 1: which test, 1 the
+ * DIMM's, 3 the network board's), then the board's own reports of its
+ * progress (segaboot 0x00049170 shows them). */
+#define NC_CHIHIRO_MEDIA_TEST          0x0301u
+#define NC_CHIHIRO_MEDIA_TEST_PROGRESS 0x0302u
+
+/* A progress report: checking until percent reaches 100, then good. */
+void nc_chihiro_media_test_report(uint32_t message[8], uint16_t seq, int percent);
+
 /* Reads or writes the 1 MB memory window the game shares with the Net
  * DIMM. False if off/len fall outside it. */
 bool nc_chihiro_net_window(uint32_t off, void *buf, uint32_t len, bool write);

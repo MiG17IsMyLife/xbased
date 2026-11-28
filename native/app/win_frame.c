@@ -1255,8 +1255,14 @@ static LRESULT CALLBACK frame_proc(HWND h, UINT m, WPARAM w, LPARAM l)
         break;
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
-    case WM_MBUTTONDOWN:
+    case WM_MBUTTONDOWN: {
+        TRACKMOUSEEVENT track = {sizeof(track), TME_LEAVE, h, 0};
+        TrackMouseEvent(&track);
         frame_mouse(2, l, m == WM_LBUTTONDOWN ? 1 : m == WM_MBUTTONDOWN ? 2 : 3, 0);
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        frame_mouse(6, 0, 0, 0);
         return 0;
     case WM_LBUTTONUP:
     case WM_RBUTTONUP:

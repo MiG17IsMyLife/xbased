@@ -11,6 +11,7 @@
 #include "native/app/ui/shortcut.h"
 #include "native/app/ui/sound.h"
 #include "native/app/ui/update.h"
+#include "native/dev/chihiro_board.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -1718,20 +1719,14 @@ bool dash_xbox_dashboard_installed(void)
     return SDL_GetPathInfo(p, NULL);
 }
 
-void dash_open_xbox_dashboard(void)
+/* Starts the core with no disc: win_main's "none <what>" ("dash", "segaboot"). */
+static void open_without_disc(const char *what)
 {
-    if (g_go.on || child_running()) {
-        return;
-    }
-    if (!dash_xbox_dashboard_installed()) {
-        dash_toast(T(S_NO_XBOX_DASH));
-        return;
-    }
     dash_save_cfg();
     snprintf(g_go.path, sizeof(g_go.path), "none");
     g_go.game[0] = 0;       /* no game's time */
     g_go.has_extra = true;
-    snprintf(g_go.extra, sizeof(g_go.extra), "dash");
+    snprintf(g_go.extra, sizeof(g_go.extra), "%s", what);
     snd_play(SND_LAUNCH);
     g_go.back = 0;
     if (!cfg_bool(&D.global, "ui.fx", true)) {
@@ -1741,6 +1736,39 @@ void dash_open_xbox_dashboard(void)
     }
     g_go.on = true;
     g_go.t0 = -1;
+}
+
+void dash_open_xbox_dashboard(void)
+{
+    if (g_go.on || child_running()) {
+        return;
+    }
+    if (!dash_xbox_dashboard_installed()) {
+        dash_toast(T(S_NO_XBOX_DASH));
+        return;
+    }
+    open_without_disc("dash");
+}
+
+/* SEGABOOT alone, a Chihiro with no game: it needs the media board's flash
+ * in the Chihiro folder. */
+bool dash_segaboot_installed(void)
+{
+    char dir[1100], flash[1200];
+    dash_chihiro_firmware(dir, sizeof(dir));
+    return nc_chihiro_flash_path(dir, flash, sizeof(flash));
+}
+
+void dash_open_segaboot(void)
+{
+    if (g_go.on || child_running()) {
+        return;
+    }
+    if (!dash_segaboot_installed()) {
+        dash_toast(T(S_NO_SEGABOOT));
+        return;
+    }
+    open_without_disc("segaboot");
 }
 
 void launch_game(LibGame *g, const char *extra)
@@ -2663,6 +2691,15 @@ static void scr_game(void)
         D.player = 0;
         dash_push(SCR_CONTROLS);
     }
+    if (g->g.chihiro && dash_chihiro_link_supported(g->g.key)) {
+        char state[64];
+        dash_chihiro_link_state(state, sizeof(state));
+        if (list_row(&l, T(S_CH_LINK), state, NULL)) {
+            D.editing_game = true;
+            D.sel[SCR_CHIHIRO_LINK] = 0;
+            dash_push(SCR_CHIHIRO_LINK);
+        }
+    }
     /* The cover list is the Xbox's: a Chihiro game's cover is chosen by hand
      * (library.c lib_fetch_all_covers). */
     if (!g->g.chihiro && list_row(&l, T(S_DOWNLOAD_COVER), NULL, NULL)) {
@@ -3074,8 +3111,8 @@ int dash_run(SDL_Window *win, const char *exe)
         case SCR_STATES: scr_states(); break;
         case SCR_SETTINGS: scr_settings(); break;
         case SCR_CONTROLS: scr_controls(); break;
-        case SCR_CABINET_WHEEL: scr_cabinet_wheel(); break;
         case SCR_CABINET_TUNING: scr_cabinet_tuning(); break;
+        case SCR_CHIHIRO_LINK: scr_chihiro_link(); break;
         case SCR_REMAP: scr_remap(); break;
         case SCR_STICKS: scr_sticks(); break;
         case SCR_TRIGGERS: scr_triggers(); break;
@@ -3438,8 +3475,8 @@ int dash_ingame(SDL_Window *win, const char *key, const char *title, const char 
         case SCR_INGAME_SLOTS: scr_ingame_slots(); break;
         case SCR_GAME_SETTINGS: scr_game_settings(); break;
         case SCR_CONTROLS: scr_controls(); break;
-        case SCR_CABINET_WHEEL: scr_cabinet_wheel(); break;
         case SCR_CABINET_TUNING: scr_cabinet_tuning(); break;
+        case SCR_CHIHIRO_LINK: scr_chihiro_link(); break;
         case SCR_REMAP: scr_remap(); break;
         case SCR_STICKS: scr_sticks(); break;
         case SCR_TRIGGERS: scr_triggers(); break;

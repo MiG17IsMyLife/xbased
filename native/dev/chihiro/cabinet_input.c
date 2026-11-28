@@ -48,6 +48,7 @@ static const uint8_t k_gate[7] = {0x00, 0xA0, 0x60, 0x80, 0x40, 0x90, 0x50};
 /* Written by the UI thread, read by the USB thread. */
 static pthread_mutex_t g_input_lock = PTHREAD_MUTEX_INITIALIZER;
 static NcChihiroInput g_pad_in = {.steering = 0x8000}, g_wheel_in;
+static NcChihiroAim g_aim[2];
 static bool g_wheel;                /* the wheel's axes replace the pad's */
 
 static int64_t g_test_at_ns;        /* host time TEST was last seen held */
@@ -86,6 +87,16 @@ void nc_chihiro_board_wheel(bool axes, const NcChihiroInput *in)
     pthread_mutex_lock(&g_input_lock);
     g_wheel = axes;
     g_wheel_in = *in;
+    pthread_mutex_unlock(&g_input_lock);
+}
+
+void nc_chihiro_board_aim(unsigned player, const NcChihiroAim *aim)
+{
+    if (player >= sizeof(g_aim) / sizeof(*g_aim)) {
+        return;
+    }
+    pthread_mutex_lock(&g_input_lock);
+    g_aim[player] = *aim;
     pthread_mutex_unlock(&g_input_lock);
 }
 
@@ -143,10 +154,34 @@ bool chihiro_input_poll(NcJvs *j)
         __atomic_store_n(&g_test_at_ns, host_ns(), __ATOMIC_RELEASE);
     }
 
+    static bool coin_before;
+    if (in->coin && !coin_before) {
+        j->coin_count[0]++;
+    }
+    coin_before = in->coin;
+    j->system_switches = in->test ? 0x80 : 0x00;
+    j->player_switches[0][0] = (in->start ? 0x80 : 0) | (in->service ? 0x40 : 0);
+    if (g_cabinet == NC_CHIHIRO_HOTD3) {
+        pthread_mutex_lock(&g_input_lock);
+        j->player_switches[1][0] = g_aim[1].start ? 0x80 : 0;
+        for (unsigned p = 0; p < 2; p++) {
+            const NcChihiroAim *aim = &g_aim[p];
+            j->analog[2 * p] = aim->onscreen ? aim->x : 0;
+            j->analog[2 * p + 1] = aim->onscreen ? aim->y : 0;
+            j->player_switches[p][0] |= (aim->trigger ? 0x02 : 0) | (aim->onscreen ? 0 : 0x01);
+            j->player_switches[p][1] = aim->auxiliary ? 0x80 : 0;
+        }
+        pthread_mutex_unlock(&g_input_lock);
+        return false;
+    }
+    if (g_cabinet == NC_CHIHIRO_MAHJONG) {
+        return false;                 /* the panel uses the SC's serial port */
+    }
+
     /* Sequential shifting: each press of shift up/down moves one gear.
      * The buttons' previous state finds the moment they go down. */
     static int gear;
-    static bool up_before, down_before, coin_before, card_before;
+    static bool up_before, down_before, card_before;
     if (!in->h_shifter && in->shift_up && !up_before && gear < 6) {
         gear++;
     }
@@ -169,8 +204,6 @@ bool chihiro_input_poll(NcJvs *j)
     if (nc_chihiro_drive && nc_chihiro_drive->wheel) {
         nc_chihiro_drive->wheel(in->steering >> 6);
     }
-    j->system_switches = in->test ? 0x80 : 0x00;
-    j->player_switches[0][0] = (in->start ? 0x80 : 0) | (in->service ? 0x40 : 0);
     if (g_cabinet == NC_CHIHIRO_OUTRUN) {
         j->player_switches[0][0] |= in->view ? 0x10 : 0;
         j->player_switches[0][1] = 0;
@@ -185,11 +218,6 @@ bool chihiro_input_poll(NcJvs *j)
         const uint8_t gate = k_gate[in->h_shifter ? (in->gear <= 6 ? in->gear : 0) : gear];
         j->player_switches[0][1] = gate | (in->view ? 0x02 : 0) | (in->perspective ? 0x01 : 0);
     }
-    if (in->coin && !coin_before) {
-        j->coin_count[0]++;
-    }
-    coin_before = in->coin;
-
     const bool card_pressed = in->card && !card_before;
     card_before = in->card;
     return card_pressed;

@@ -142,6 +142,13 @@ bool nc_core_boot(NcCore *c, int disc_fd, const NcBootOptions *boot)
         close(disc_fd);
         return boot_failed(probe_error);
     }
+    if (boot->chihiro_bios) {
+        /* SEGABOOT alone: a cabinet whose media board holds no game. Its
+         * settings and coins go to their own board memory ("BIOS"). */
+        memset(&chihiro, 0, sizeof(chihiro));
+        chihiro.title = "SEGABOOT";
+        memcpy(chihiro.game_id, "BIOS", 5);
+    }
     if (boot->chihiro_test && !chihiro.title) {
         if (disc_fd >= 0) {
             close(disc_fd);
@@ -217,9 +224,16 @@ bool nc_core_boot(NcCore *c, int disc_fd, const NcBootOptions *boot)
     if (chihiro.title && !boot->chihiro_test) {
         chihiro_segaboot(chihiro_dir, &chihiro, media_id);
     }
+    if (boot->chihiro_bios && !chihiro.boot_path[0]) {
+        return boot_failed("SEGABOOT needs the media board's flash (fpr21042.bin) in the Chihiro folder.");
+    }
     if (chihiro.title) {
         nc_io_mount_chihiro_media(chihiro.game_executable, chihiro.test_executable);
-        nc_log("xbased-native-chihiro", "direct boot: %s, %s, 128 MiB", chihiro.title, chihiro.executable);
+        if (boot->chihiro_bios) {
+            nc_log("xbased-native-chihiro", "SEGABOOT alone (no game), 128 MiB");
+        } else {
+            nc_log("xbased-native-chihiro", "direct boot: %s, %s, 128 MiB", chihiro.title, chihiro.executable);
+        }
     }
     if (!nc_xbox_boot_xbe(c, disc_fd, boot, chihiro.title ? &chihiro : NULL)) {
         return false;

@@ -35,7 +35,7 @@ typedef struct In {
 enum Screen {
     SCR_MAIN, SCR_GAMES, SCR_GAME, SCR_GAME_SETTINGS, SCR_MODS, SCR_STATES, SCR_SETTINGS, SCR_CONTROLS,
     SCR_REMAP, SCR_MEMORY, SCR_MEMORY_TITLE, SCR_ONLINE, SCR_ABOUT, SCR_INGAME, SCR_INGAME_SLOTS, SCR_STICKS,
-    SCR_TRIGGERS, SCR_BROWSE, SCR_FIND, SCR_COVER, SCR_CABINET_WHEEL, SCR_CABINET_TUNING, SCR_COUNT
+    SCR_TRIGGERS, SCR_BROWSE, SCR_FIND, SCR_COVER, SCR_CABINET_TUNING, SCR_CHIHIRO_LINK, SCR_COUNT
 };
 
 typedef struct Dash {
@@ -158,9 +158,15 @@ float ease(float t);
 /* the screens */
 void scr_settings(void);
 void scr_controls(void);
-void scr_cabinet_wheel(void);
+/* A Chihiro game's controls screen left: its cabinet's file saved, its own back. */
+void dash_cabinet_edit_end(void);
 void dash_wheel_capture_close(void);
 void scr_cabinet_tuning(void);
+/* A Chihiro game's link play (only those whose link xbased runs). */
+void scr_chihiro_link(void);
+bool dash_chihiro_link_supported(const char *key);
+/* "Off" or "Cabinet 2", for the game's menu. */
+void dash_chihiro_link_state(char *out, size_t n);
 void scr_remap(void);
 void scr_sticks(void);
 void scr_triggers(void);
@@ -218,5 +224,9 @@ void launch_game(LibGame *g, const char *extra);
  * the tray empty; a notice when it isn't there */
 bool dash_xbox_dashboard_installed(void);
 void dash_open_xbox_dashboard(void);
+/* SEGABOOT alone (win_main's "none segaboot"): a Chihiro with no game, for
+ * its system menu. Needs the media board's flash in the Chihiro folder. */
+bool dash_segaboot_installed(void);
+void dash_open_segaboot(void);
 
 #endif

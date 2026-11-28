@@ -48,6 +48,8 @@ typedef enum {
     NC_CHIHIRO_MAXIMUM_TUNE,    /* H-pattern gears, card reader, Namco V257 */
     NC_CHIHIRO_OUTRUN,          /* up/down shift lever, Sega servo drive board */
     NC_CHIHIRO_CRAZY_TAXI,      /* D/R lever and JUMP, a sprung wheel (no motor) */
+    NC_CHIHIRO_MAHJONG,         /* a touch panel, no wheel */
+    NC_CHIHIRO_HOTD3,          /* two JVS aiming devices */
 } NcChihiroCabinet;
 
 /* The cabinet for a game ID ("SBFY"), Maximum Tune's for one xbased

@@ -9,6 +9,7 @@
 #include "native/app/ui/xbox_data.h"
 #include "native/app/ui/xemu_import.h"
 
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -383,11 +384,71 @@ static void size_text(int64_t bytes, char *out, size_t n)
     snprintf(out, n, "%lld %s", (long long)((bytes + 16383) / 16384), T(S_BLOCKS));
 }
 
+/* X on a title (#468): its saves, or everything the emulator keeps of the
+ * game besides: its settings (games/<ID>.<version>.ini), its save states
+ * (states/<ID>.<version>/) and the cover and icon (covers/<ID>.<version>.png,
+ * .icon.png, .ico) of the versions no longer in the library (those still
+ * there keep theirs: the library shows them, and the icon comes only from
+ * its disc). Its exported saves (exports/) stay: copies the player made. */
+static bool g_del_all;
+
+/* in dir, the files or folders named <id>.<anything> (any case) */
+static void remove_named(const char *dir, const char *id, bool art)
+{
+    char pat[32];
+    snprintf(pat, sizeof(pat), "%s.*", id);
+    int n = 0;
+    char **names = SDL_GlobDirectory(dir, pat, SDL_GLOB_CASEINSENSITIVE, &n);
+    for (int i = 0; names && i < n; i++) {
+        if (strchr(names[i], '/') || strchr(names[i], '\\')) {
+            continue;   /* (one level: the pattern's) */
+        }
+        if (art) {
+            /* "<ID>.<version>" first: the library's key */
+            char key[32];
+            const char *dot = strchr(names[i], '.');
+            const char *end = dot ? strchr(dot + 1, '.') : NULL;
+            if (!end || end - names[i] >= (ptrdiff_t)sizeof(key)) {
+                continue;
+            }
+            snprintf(key, sizeof(key), "%.*s", (int)(end - names[i]), names[i]);
+            if (lib_has_key(key)) {
+                continue;
+            }
+        }
+        char p[1300];
+        snprintf(p, sizeof(p), "%s/%s", dir, names[i]);
+        SDL_PathInfo pi;
+        if (SDL_GetPathInfo(p, &pi) && pi.type == SDL_PATHTYPE_DIRECTORY) {
+            remove_tree(p);
+        } else {
+            SDL_RemovePath(p);
+        }
+    }
+    SDL_free(names);
+}
+
 static void del_title(Dash *d)
 {
     (void)d;
-    remove_tree(g_titles[g_target].dir);
+    const Entry *e = &g_titles[g_target];
+    remove_tree(e->dir);
+    if (g_del_all) {
+        char dir[1100];
+        static const char *const k_dirs[3] = {"games", "states", "covers"};
+        for (int i = 0; i < 3; i++) {
+            snprintf(dir, sizeof(dir), "%s%s", cfg_data_dir(), k_dirs[i]);
+            remove_named(dir, e->id, i == 2);
+        }
+    }
     load_titles();
+}
+
+static void del_title_choice(Dash *d, int choice)
+{
+    (void)d;
+    g_del_all = choice == 1;
+    dash_ask(T(S_CONFIRM_DELETE), del_title);
 }
 
 void scr_memory(void)
@@ -424,7 +485,10 @@ void scr_memory(void)
         }
         if (list_selected(&l) && D.in.x) {
             g_target = i;
-            dash_ask(T(S_CONFIRM_DELETE), del_title);
+            static const char *choices[2];
+            choices[0] = T(S_DELETE_SAVES_ONLY);
+            choices[1] = T(S_DELETE_ALL_OF_GAME);
+            dash_choose(T(S_DELETE_WHAT_Q), choices, 2, del_title_choice);
         }
     }
     list_end(&l);

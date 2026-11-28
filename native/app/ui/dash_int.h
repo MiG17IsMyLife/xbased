@@ -34,7 +34,7 @@ typedef struct In {
 enum Screen {
     SCR_MAIN, SCR_GAMES, SCR_GAME, SCR_GAME_SETTINGS, SCR_MODS, SCR_STATES, SCR_SETTINGS, SCR_CONTROLS,
     SCR_REMAP, SCR_MEMORY, SCR_MEMORY_TITLE, SCR_ONLINE, SCR_ABOUT, SCR_INGAME, SCR_INGAME_SLOTS, SCR_STICKS,
-    SCR_TRIGGERS, SCR_BROWSE, SCR_FIND, SCR_COVER, SCR_COUNT
+    SCR_TRIGGERS, SCR_BROWSE, SCR_FIND, SCR_COVER, SCR_PADMAP, SCR_COUNT
 };
 
 typedef struct Dash {
@@ -62,9 +62,14 @@ typedef struct Dash {
     struct { bool on; int top, sp, tab, sel; const char *key; } toast_row;
     char exe[1024];
     bool quit;
-    /* remapping: the input being bound */
+    /* remapping: the input being bound; a run of them (the Duke's screen:
+     * a stick's four ways, all of them), the one at and what the last took
+     * (a key or a pad element still held isn't taken for the next) */
     int remap_target;
     double remap_since;
+    int remap_queue[32], remap_qn, remap_qi;
+    SDL_Keycode remap_last_key;
+    int remap_last_pad;
     /* text entry */
     char *edit_buf;
     size_t edit_cap;
@@ -200,6 +205,14 @@ void dash_take_folder(void);
 
 /* the game's files */
 void game_cfg_path(const LibGame *g, char *out, size_t n);
+/* the controls on the Duke's picture (dash_pad.c, #455) */
+void scr_padmap(void);
+void pad_draw_target(float cx, float top, float w, int input);
+void pad_forget(void);  /* its textures, before the interface goes */
+/* player p's controller as a game gives it (win_main.c player_pad): its
+ * device (ImMap's: -2 none, -1 the keyboard, 0 auto: the p-th plugged in,
+ * k the k-th), NULL for none or the keyboard */
+SDL_Gamepad *dash_player_pad(int p, int device);
 void states_dir(const LibGame *g, char *out, size_t n);
 void launch_game(LibGame *g, const char *extra);
 /* The Xbox dashboard on the hard disk's C: drive (xboxdash.xbe), run with

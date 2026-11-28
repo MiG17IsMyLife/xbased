@@ -45,6 +45,11 @@ void nc_present_set_show_fps(bool on)
     g_show_fps = on;
 }
 
+bool nc_present_show_fps(void)
+{
+    return g_show_fps;
+}
+
 int nc_upscale_from_name(const char *v)
 {
     return v && (!strcmp(v, "fsr") || !strcmp(v, "sgsr")) ? NC_UPSCALE_FSR

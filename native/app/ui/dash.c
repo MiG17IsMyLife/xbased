@@ -79,6 +79,26 @@ SDL_Gamepad *dash_active_pad(void)
     return g;
 }
 
+SDL_Gamepad *dash_player_pad(int p, int device)
+{
+    if (device < 0) {
+        return NULL;
+    }
+    if (device == 0) {
+        for (int i = 0, k = 0; i < 8; i++) {
+            if (g_pads[i] && k++ == p) {
+                return g_pads[i];
+            }
+        }
+        return NULL;
+    }
+    int n = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&n);
+    SDL_Gamepad *g = ids && device <= n ? SDL_GetGamepadFromID(ids[device - 1]) : NULL;
+    SDL_free(ids);
+    return g;
+}
+
 /* ------------------------------------------------------------ screens */
 
 /* The old "sgsr" upscaler became AMD FSR 1 (1.0.11): a setting that chose it
@@ -120,7 +140,8 @@ void dash_pop(void)
         return;
     }
     if (D.sp > 0) {
-        if (dash_top() == SCR_GAME_SETTINGS || dash_top() == SCR_MODS || dash_top() == SCR_CONTROLS) {
+        if (dash_top() == SCR_GAME_SETTINGS || dash_top() == SCR_MODS || dash_top() == SCR_CONTROLS ||
+            dash_top() == SCR_PADMAP) {
             dash_save_cfg();
         }
         D.sp--;
@@ -398,7 +419,7 @@ static void poll_input(void)
             in->repeat |= e.key.repeat;
             in->any = true;
             const SDL_Keycode k = e.key.key;
-            if (g_game_running && !e.key.repeat && k == g_ig_map.hotkey[IM_HK_MENU]) {
+            if (g_game_running && !e.key.repeat && k != SDLK_UNKNOWN && k == g_ig_map.hotkey[IM_HK_MENU]) {
                 /* the menu's key, with the Ctrl and Alt it was set with, Shift if it was */
                 const uint8_t held = ((in->mod & SDL_KMOD_CTRL) ? 1 : 0) | ((in->mod & SDL_KMOD_ALT) ? 2 : 0) |
                                      ((in->mod & SDL_KMOD_SHIFT) ? 4 : 0);
@@ -3014,6 +3035,7 @@ int dash_run(SDL_Window *win, const char *exe)
         case SCR_STATES: scr_states(); break;
         case SCR_SETTINGS: scr_settings(); break;
         case SCR_CONTROLS: scr_controls(); break;
+        case SCR_PADMAP: scr_padmap(); break;
         case SCR_REMAP: scr_remap(); break;
         case SCR_STICKS: scr_sticks(); break;
         case SCR_TRIGGERS: scr_triggers(); break;
@@ -3104,6 +3126,7 @@ int dash_run(SDL_Window *win, const char *exe)
     dash_save_cfg();
     lib_shutdown();
     snd_shutdown();
+    pad_forget();
     ui_shutdown();
     return 0;
 }
@@ -3152,7 +3175,7 @@ static void scr_ingame(void)
     if (list_row(&l, T(S_CONTROLS), NULL, NULL)) {
         D.editing_game = false;
         D.player = 0;
-        dash_push(SCR_CONTROLS);
+        dash_push(SCR_PADMAP);
     }
     if (list_row(&l, T(S_SETTINGS), NULL, NULL)) {
         D.tab = 0;
@@ -3362,6 +3385,7 @@ int dash_ingame(SDL_Window *win, const char *key, const char *title, const char 
         case SCR_INGAME_SLOTS: scr_ingame_slots(); break;
         case SCR_GAME_SETTINGS: scr_game_settings(); break;
         case SCR_CONTROLS: scr_controls(); break;
+        case SCR_PADMAP: scr_padmap(); break;
         case SCR_REMAP: scr_remap(); break;
         case SCR_STICKS: scr_sticks(); break;
         case SCR_TRIGGERS: scr_triggers(); break;
@@ -3399,6 +3423,7 @@ int dash_ingame(SDL_Window *win, const char *key, const char *title, const char 
     ui_texture_free(frame);
     states_forget();
     snd_shutdown();
+    pad_forget();
     if (!ov) {
         ui_shutdown();
     }

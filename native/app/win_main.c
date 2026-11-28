@@ -930,7 +930,7 @@ static void screenshot(void)
     GetLocalTime(&t);
     snprintf(p, sizeof(p), "%s/%s-%04d%02d%02d-%02d%02d%02d.jpg", dir, g_key, t.wYear, t.wMonth, t.wDay, t.wHour,
              t.wMinute, t.wSecond);
-    hle_present_shot(p);
+    hle_present_shot_game(p);       /* the game's picture, the black bars around it left out (#468) */
     nc_log("xbased-app", "screenshot: %s", p);
     snprintf(g_shot_asked, sizeof(g_shot_asked), "%s", p);
     g_shot_asked_t = ui_time();
@@ -1693,6 +1693,29 @@ static void ff_apply(void)
     hle_present_set_ff(on);
 }
 
+/* The frame rate's counter on or off (its shortcut, #468): its setting
+ * changed where it is set, the game's file if the game has it, else
+ * xbased.ini, so the menu shows it as it is and the next run starts so. */
+static void fps_toggle(void)
+{
+    const bool on = !nc_present_show_fps();
+    Config global, game;
+    cfg_load(&global, cfg_global_path());
+    Config *c = &global;
+    if (g_key[0]) {
+        char path[MAX_PATH + 64];
+        snprintf(path, sizeof(path), "%sgames/%s.ini", g_data_dir, g_key);
+        cfg_load(&game, path);
+        if (cfg_get(&game, "showfps")) {
+            c = &game;
+        }
+    }
+    cfg_set_bool(c, "showfps", on);
+    cfg_save(c);
+    nc_present_set_show_fps(on);
+    nc_log("xbased-app", "frame rate %s", on ? "shown" : "hidden");
+}
+
 static void hotkey_do(SDL_Window *win, int h, bool down, int slot, bool *paused, bool minimized)
 {
     if (!down) {
@@ -1737,6 +1760,9 @@ static void hotkey_do(SDL_Window *win, int h, bool down, int slot, bool *paused,
         break;
     case IM_HK_MENU:
         ingame_menu(win, paused, minimized);
+        break;
+    case IM_HK_FPS:
+        fps_toggle();
         break;
     default:
         break;
@@ -2298,7 +2324,8 @@ int main(int argc, char *argv[])
                 }
                 for (int h = 0; h < IM_HOTKEYS; h++) {
                     const uint8_t need = g_map.hk_mod[h];
-                    if (ev.key.key == g_map.hotkey[h] && (held & 3) == (need & 3) && (!(need & 4) || (held & 4))) {
+                    if (ev.key.key == g_map.hotkey[h] && g_map.hotkey[h] != SDLK_UNKNOWN && (held & 3) == (need & 3) &&
+                        (!(need & 4) || (held & 4))) {
                         if (need & 3) {
                             g_hk_eaten[ev.key.scancode] = true;   /* the game doesn't get the key */
                             g_hk_any_eaten = true;
@@ -2310,7 +2337,7 @@ int main(int argc, char *argv[])
                 break;
             }
             case SDL_EVENT_KEY_UP:
-                if (ev.key.key == g_map.hotkey[IM_HK_TURBO]) {
+                if (ev.key.key == g_map.hotkey[IM_HK_TURBO] && ev.key.key != SDLK_UNKNOWN) {
                     hotkey_do(win, IM_HK_TURBO, false, 1, &paused, minimized);
                 }
                 break;

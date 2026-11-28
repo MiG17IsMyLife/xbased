@@ -149,6 +149,8 @@ static struct {
      * into buf after the pass */
     char shot_path[512];
     bool shot_want, shot_can;   /* asked; the images can be copied from */
+    bool shot_game;             /* the game's picture only, the bars around it left out */
+    VkRect2D shot_rect;         /* the part copied (hle_present_end) */
     VkBuffer shot_buf;
     VkDeviceMemory shot_mem;
     VkDeviceSize shot_size;
@@ -987,7 +989,50 @@ void hle_present_set_crt(int kind)
 void hle_present_shot(const char *path)
 {
     snprintf(g_ps.shot_path, sizeof(g_ps.shot_path), "%s", path);
+    g_ps.shot_game = false;
     g_ps.shot_want = true;
+}
+
+void hle_present_shot_game(const char *path)
+{
+    snprintf(g_ps.shot_path, sizeof(g_ps.shot_path), "%s", path);
+    g_ps.shot_game = true;
+    g_ps.shot_want = true;
+}
+
+/* The part of the window's image a picture copies: all of it, or the
+ * game's picture (the place hle_present_end's pass draws it, -sx..sx by
+ * -sy..sy around the middle) without the black bars a 4:3 game has on a
+ * 16:9 window (#468). The pixels whose centres the picture covers. */
+static VkRect2D shot_rect(float sx, float sy, uint32_t iw, uint32_t ih)
+{
+    VkRect2D r = { { 0, 0 }, { iw, ih } };
+    if (!g_ps.shot_game) {
+        return r;
+    }
+    const float cx = sx < 1.0f ? sx : 1.0f, cy = sy < 1.0f ? sy : 1.0f;
+    const int x0 = (int)ceilf((1.0f - cx) * 0.5f * (float)iw - 0.5f);
+    const int x1 = (int)ceilf((1.0f + cx) * 0.5f * (float)iw - 0.5f);
+    const int y0 = (int)ceilf((1.0f - cy) * 0.5f * (float)ih - 0.5f);
+    const int y1 = (int)ceilf((1.0f + cy) * 0.5f * (float)ih - 0.5f);
+    if (x0 < 0 || y0 < 0 || x1 > (int)iw || y1 > (int)ih || x1 - x0 < 16 || y1 - y0 < 16) {
+        return r;
+    }
+    r.offset.x = x0;
+    r.offset.y = y0;
+    r.extent.width = (uint32_t)(x1 - x0);
+    r.extent.height = (uint32_t)(y1 - y0);
+    return r;
+}
+
+/* the picture's part of dst (TRANSFER_SRC) into the buffer */
+static void shot_copy(VkCommandBuffer cb, VkImage dst)
+{
+    const VkRect2D *s = &g_ps.shot_rect;
+    VkBufferImageCopy r = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
+                            .imageOffset = { s->offset.x, s->offset.y, 0 },
+                            .imageExtent = { s->extent.width, s->extent.height, 1 } };
+    T.vkCmdCopyImageToBuffer(cb, dst, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_ps.shot_buf, 1, &r);
 }
 
 /* how the last picture ended (hle_present_shot_end): a picture that couldn't
@@ -2605,9 +2650,7 @@ static void remote_end(VkCommandBuffer cb, PsFrame *f, VkImage dst, bool shot, u
     if (shot) {
         barrier(cb, dst, at, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, st, ac, VK_PIPELINE_STAGE_2_COPY_BIT,
                 VK_ACCESS_2_TRANSFER_READ_BIT);
-        VkBufferImageCopy r = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
-                                .imageExtent = { iw, ih, 1 } };
-        T.vkCmdCopyImageToBuffer(cb, dst, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_ps.shot_buf, 1, &r);
+        shot_copy(cb, dst);
         at = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         st = VK_PIPELINE_STAGE_2_COPY_BIT;
         ac = 0;
@@ -2656,7 +2699,7 @@ static void remote_end(VkCommandBuffer cb, PsFrame *f, VkImage dst, bool shot, u
     g_rm.v = v;
     g_rm.val[g_ps.idx] = v;
     if (shot) {
-        shot_start(value, iw, ih);
+        shot_start(value, g_ps.shot_rect.extent.width, g_ps.shot_rect.extent.height);
     }
     /* when it is due: a frame's first picture (one drawn again for the
      * overlay over it comes as it is) */
@@ -2872,11 +2915,14 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, i
         if (!g_ps.shot_can) {
             shot_ended(false, "the window's pictures can't be copied (its swapchain has no transfer source)");
             g_ps.shot_want = false;
-        } else if (!shot_buf((VkDeviceSize)iw * ih * 4)) {
-            shot_ended(false, "no memory for its copy");
-            g_ps.shot_want = false;
         } else {
-            shot = true;
+            g_ps.shot_rect = shot_rect(sx, sy, iw, ih);
+            if (!shot_buf((VkDeviceSize)g_ps.shot_rect.extent.width * g_ps.shot_rect.extent.height * 4)) {
+                shot_ended(false, "no memory for its copy");
+                g_ps.shot_want = false;
+            } else {
+                shot = true;
+            }
         }
     }
 #ifdef _WIN32
@@ -2889,9 +2935,7 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, i
         barrier(cb, dst, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-        VkBufferImageCopy r = { .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 },
-                                .imageExtent = { iw, ih, 1 } };
-        T.vkCmdCopyImageToBuffer(cb, dst, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_ps.shot_buf, 1, &r);
+        shot_copy(cb, dst);
         barrier(cb, dst, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                 VK_PIPELINE_STAGE_2_COPY_BIT, 0, VK_PIPELINE_STAGE_2_NONE, 0);
     } else {
@@ -2935,7 +2979,7 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, i
         g_ps.submitted = value;
         f->value = value;
         if (shot) {
-            shot_start(value, iw, ih);
+            shot_start(value, g_ps.shot_rect.extent.width, g_ps.shot_rect.extent.height);
         }
     } else {
         hle_vk_check(r, "vkQueueSubmit2 (present)");

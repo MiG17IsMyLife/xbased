@@ -451,6 +451,16 @@ static uint64_t NtProtectVirtualMemory(NcKernel *k, NcFrame *f, const uint32_t *
 {
     uint32_t base = nc_vm_rd32(k->vm, a[0]);
     const uint32_t end = nc_align_up(base + nc_vm_rd32(k->vm, a[1]), NC_PAGE);
+    /* A range past the end of the title's space (or of 4 GiB, above it) is
+     * refused and nothing changes, as the kernel's check of the size against
+     * the highest user address does. Hummer Badlands protects pages of its
+     * heap read-only as it loads a race, now and then with an end a page
+     * before the start (a size of 0xfffff000): taken as it wrapped, the rest
+     * of the heap went read-only, its next store there faulted and the
+     * loading screen stayed (#467). */
+    if ((uint64_t)base + nc_vm_rd32(k->vm, a[1]) > (base < USER_HI ? USER_HI : 0x100000000ull)) {
+        return NC_STATUS_INVALID_PARAMETER;
+    }
     base &= ~(NC_PAGE - 1);
     const uint32_t size = end - base;
     if (!size) {

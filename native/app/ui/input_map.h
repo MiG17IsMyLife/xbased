@@ -23,8 +23,10 @@ enum {
     IM_PRESS,
     IM_INPUTS
 };
-/* (IM_HK_TURBO_TOGGLE: fast forward on until pressed again, #404) */
-enum { IM_HK_MENU, IM_HK_SAVE, IM_HK_LOAD, IM_HK_TURBO, IM_HK_TURBO_TOGGLE, IM_HK_PAUSE, IM_HK_SHOT, IM_HK_FULL, IM_HOTKEYS };
+/* (IM_HK_TURBO_TOGGLE: fast forward on until pressed again, #404; IM_HK_FPS:
+ * the frame rate's counter on or off, #468) */
+enum { IM_HK_MENU, IM_HK_SAVE, IM_HK_LOAD, IM_HK_TURBO, IM_HK_TURBO_TOGGLE, IM_HK_PAUSE, IM_HK_SHOT, IM_HK_FULL,
+       IM_HK_FPS, IM_HOTKEYS };
 
 /* The Duke's state, as the core's NcPadState (usb.h) holds it. */
 typedef struct ImPad {
@@ -38,6 +40,11 @@ enum UiStr im_hotkey_label(int h);
 
 /* dashboard: names and edits */
 void im_binding_name(const Config *c, int player, int input, char *out, size_t n);
+/* The same apart: the key's name ("-" none) and the controller's element's
+ * ("-" none); and the element itself (0 none, 1 + button, 1000 + axis * 2 +
+ * negative), the Duke's picture's (dash_pad.c, #455) */
+void im_binding_parts(const Config *c, int player, int input, char *key, size_t kn, char *pad, size_t pn);
+int im_binding_pad(const Config *c, int player, int input);
 void im_bind_key(Config *c, int player, int input, SDL_Keycode k);
 void im_bind_button(Config *c, int player, int input, int button);
 void im_bind_axis(Config *c, int player, int input, int signed_axis);   /* (axis + 1) * sign */
@@ -50,6 +57,9 @@ void im_hotkey_name(const Config *c, int h, char *out, size_t n);
 /* A shortcut's key with the modifiers held (SDL_KMOD_*: Ctrl, Alt and
  * Shift kept), as "Ctrl+Alt+Shift+F5"; a modifier alone isn't one. */
 void im_set_hotkey(Config *c, int h, SDL_Keycode k, SDL_Keymod mod);
+/* A shortcut's key taken off ("none", #468): the shortcut has none, the key
+ * goes to the game alone. The menu's can't be: false. */
+bool im_clear_hotkey(Config *c, int h);
 
 /* A shortcut's controller combination: none, the Guide button alone (a tap),
  * Guide with another button, the touchpad, Share (buttons the Xbox

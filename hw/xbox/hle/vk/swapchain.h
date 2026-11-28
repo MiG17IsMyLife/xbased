@@ -42,6 +42,9 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, i
 /* A picture of the next refresh that goes through, as the window shows it,
  * written to path (a BMP) on the window's thread. */
 void hle_present_shot(const char *path);
+/* The same, of the game's picture only: the black bars around it (a 4:3
+ * game in a 16:9 window) left out (the player's screenshots, #468). */
+void hle_present_shot_game(const char *path);
 /* How the picture asked for path ended, once: 1 written, -1 not (why: the
  * reason, in the log too), 0 not yet (or another path's). */
 int hle_present_shot_end(const char *path, char *why, size_t n);

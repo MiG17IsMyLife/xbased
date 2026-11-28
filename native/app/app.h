@@ -37,6 +37,7 @@ void nc_present_set_crop(int h, int v);
 void nc_present_set_fxaa(bool on);
 /* The frame rate in the window's corner. */
 void nc_present_set_show_fps(bool on);
+bool nc_present_show_fps(void);
 /* A frame smaller than its place in the window: scaled up bilinearly, or by
  * AMD FidelityFX Super Resolution 1 (a larger one is always averaged down). */
 enum { NC_UPSCALE_BILINEAR, NC_UPSCALE_FSR, NC_UPSCALE_NEAREST };    /* swapchain.h HLE_UPSCALE_*'s */

@@ -33,10 +33,13 @@ static const int k_pad_def[IM_INPUTS] = {
     AX(SDL_GAMEPAD_AXIS_LEFTY, 1), AX(SDL_GAMEPAD_AXIS_LEFTY, 0), AX(SDL_GAMEPAD_AXIS_LEFTX, 1),
     AX(SDL_GAMEPAD_AXIS_LEFTX, 0), AX(SDL_GAMEPAD_AXIS_RIGHTY, 1), AX(SDL_GAMEPAD_AXIS_RIGHTY, 0),
     AX(SDL_GAMEPAD_AXIS_RIGHTX, 1), AX(SDL_GAMEPAD_AXIS_RIGHTX, 0), 0};
-static const char *const k_hk_name[IM_HOTKEYS] = {"menu", "save", "load", "turbo", "turbotoggle", "pause", "shot", "full"};
-static const SDL_Keycode k_hk_def[IM_HOTKEYS] = {SDLK_F1, SDLK_F5, SDLK_F8, SDLK_TAB, SDLK_F3, SDLK_F2, SDLK_F12, SDLK_F11};
+static const char *const k_hk_name[IM_HOTKEYS] = {"menu", "save", "load", "turbo", "turbotoggle", "pause", "shot", "full",
+                                                  "fps"};
+/* (the frame rate's none until set: a key of its own taken from no one) */
+static const SDL_Keycode k_hk_def[IM_HOTKEYS] = {SDLK_F1, SDLK_F5, SDLK_F8, SDLK_TAB, SDLK_F3, SDLK_F2, SDLK_F12, SDLK_F11,
+                                                 SDLK_UNKNOWN};
 static const enum UiStr k_hk_label[IM_HOTKEYS] = {S_HK_MENU, S_HK_SAVE, S_HK_LOAD, S_HK_TURBO, S_HK_TURBO_TOGGLE,
-                                                  S_HK_PAUSE, S_HK_SHOT, S_HK_FULL};
+                                                  S_HK_PAUSE, S_HK_SHOT, S_HK_FULL, S_HK_FPS};
 
 const char *im_input_label(int i)
 {
@@ -168,6 +171,23 @@ void im_binding_name(const Config *c, int player, int input, char *out, size_t n
     snprintf(out, n, "%s  /  %s", k ? key_name(k) : "-", pn);
 }
 
+void im_binding_parts(const Config *c, int player, int input, char *key, size_t kn, char *pad, size_t pn)
+{
+    SDL_Keycode k;
+    int p;
+    parse(c, player, input, &k, &p);
+    snprintf(key, kn, "%s", k ? key_name(k) : "-");
+    pad_name(p, pad, pn);
+}
+
+int im_binding_pad(const Config *c, int player, int input)
+{
+    SDL_Keycode k;
+    int p;
+    parse(c, player, input, &k, &p);
+    return p;
+}
+
 void im_bind_key(Config *c, int player, int input, SDL_Keycode key)
 {
     SDL_Keycode k;
@@ -280,7 +300,22 @@ void im_hotkey_name(const Config *c, int h, char *out, size_t n)
     char k[24];
     snprintf(k, sizeof(k), "hk.%s", k_hk_name[h]);
     const char *v = cfg_get(c, k);
+    if (v && *v ? !SDL_strcasecmp(v, "none") : k_hk_def[h] == SDLK_UNKNOWN) {
+        snprintf(out, n, "%s", T(S_NONE));
+        return;
+    }
     snprintf(out, n, "%s", v && *v ? v : SDL_GetKeyName(k_hk_def[h]));
+}
+
+bool im_clear_hotkey(Config *c, int h)
+{
+    if (h == IM_HK_MENU) {
+        return false;   /* the keyboard's way into the menu stays */
+    }
+    char k[24];
+    snprintf(k, sizeof(k), "hk.%s", k_hk_name[h]);
+    cfg_set(c, k, "none");
+    return true;
 }
 
 void im_set_hotkey(Config *c, int h, SDL_Keycode key, SDL_Keymod mod)
@@ -297,6 +332,9 @@ static SDL_Keycode hotkey_parse(const char *v, uint8_t *mod)
 {
     static const struct { const char *p; uint8_t bit; } k_mods[] = {{"Ctrl+", 1}, {"Alt+", 2}, {"Shift+", 4}};
     *mod = 0;
+    if (!SDL_strcasecmp(v, "none")) {
+        return SDLK_UNKNOWN;    /* taken off (im_clear_hotkey) */
+    }
     for (bool more = true; more;) {
         more = false;
         for (unsigned i = 0; i < 3; i++) {
@@ -346,7 +384,8 @@ static const struct { const char *v, *label; int code; } k_hkp[] = {
 };
 /* the menu keeps the Guide button's tap (it always opened it), a
  * screenshot the Share button's; the rest none until set */
-static const char *const k_hkp_def[IM_HOTKEYS] = {"guide", "none", "none", "none", "none", "none", "share", "none"};
+static const char *const k_hkp_def[IM_HOTKEYS] = {"guide", "none", "none", "none", "none", "none", "share", "none",
+                                                  "none"};
 
 int im_hkpad_count(void)
 {

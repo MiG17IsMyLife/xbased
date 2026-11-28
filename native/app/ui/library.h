@@ -69,6 +69,9 @@ UiTex *lib_cover_preview(const char *name, bool *failed);
 /* g's cover set to a name's fetched picture: false if it isn't here yet. */
 bool lib_set_cover_name(LibGame *g, const char *name);
 void lib_poll(void);
+/* A game with this key ("%08X.%u", any case) is in the library (its file
+ * found by the scan): its icon and cover are the library's. */
+bool lib_has_key(const char *key);
 void lib_shutdown(void);
 /* A PNG (or JPEG) file as a texture, NULL if it can't be read. */
 UiTex *lib_load_png(const char *path);

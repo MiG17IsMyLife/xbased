@@ -1898,6 +1898,20 @@ bool lib_set_cover_name(LibGame *g, const char *name)
     return SDL_GetPathInfo(p, &pi) && pi.size > 0 && lib_set_cover_file(g, p);
 }
 
+bool lib_has_key(const char *key)
+{
+    if (!L.mu) {
+        return false;
+    }
+    bool have = false;
+    SDL_LockMutex(L.mu);
+    for (int i = 0; i < L.n && !have; i++) {
+        have = !L.games[i]->gone && !SDL_strcasecmp(L.games[i]->g.key, key);
+    }
+    SDL_UnlockMutex(L.mu);
+    return have;
+}
+
 void lib_fetch_all_covers(void)
 {
     SDL_LockMutex(L.mu);

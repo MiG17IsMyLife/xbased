@@ -1,5 +1,36 @@
 # xbased changelog
 
+## 1.2.18 (2026-11)
+
+### New
+- The controls screen shows the original controller, the Duke, with every
+  input named beside its button and a line to it (#455). The selected one
+  lights up on the controller, and so does whatever your controller or keys
+  press. A sets an input (a stick asks for its four ways in turn), X clears
+  it, Y sets them all one after another and View puts the defaults back.
+- Shortcuts can be cleared: Delete (X on a controller) leaves a keyboard or
+  controller shortcut with none, in the list and on the countdown screen,
+  which now says so (#468). The menu's key always stays.
+- A shortcut to show or hide the frame rate, for keyboard and controller,
+  unassigned until you set it (#468).
+- Memory: deleting a game asks whether only its saved games go or
+  everything: its settings, save states and cover too (#468).
+- Screenshots keep only the game's picture, without the black bars a 4:3
+  game has on a 16:9 screen (#468).
+
+### Fixes
+- Splashdown: the water was missing (#460). The game builds its water on
+  the GPU every frame and reads those images back as the water's points,
+  and the emulator never put them back into memory.
+- Hummer Badlands froze on the loading screen of every race (#467). The
+  game asks to make some of its memory read-only with ranges that end before
+  they start, and the emulator took them as one huge range, so the game's
+  next write crashed it. Those requests are now refused, as on the console.
+- Bloody Roar Extreme: the fighters' hair broke up into scattered pixels
+  (#461). The game keeps only the hair's pixels whose alpha is exactly 255,
+  and the emulator compared the alpha as a floating point number that came
+  out a hair under it. It now compares bytes, as the console does.
+
 ## 1.2.17 (2026-11)
 
 ### Fixes

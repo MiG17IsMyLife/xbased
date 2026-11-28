@@ -282,6 +282,7 @@ void scr_settings(void)
     list_begin(&l, 74, 190, W - 148, dash_list_h(190, 58), 58);
     (void)H;
     bool removable = false;     /* the selected row a folder or file X takes out of the library */
+    bool clearable = false;     /* the selected row a shortcut X takes off (#468) */
     switch (D.tab) {
     case 0:
         rows_video(&l);
@@ -430,7 +431,7 @@ void scr_settings(void)
             int delta = 0;
             if (list_row(&l, label, val, &delta)) {
                 D.player = p;
-                dash_push(SCR_CONTROLS);
+                dash_push(SCR_PADMAP);
             }
             if (list_selected(&l)) {
                 dash_help(T(S_H_PLAYER), HELP_ON_RESUME);
@@ -508,11 +509,16 @@ void scr_settings(void)
             }
             if (list_selected(&l)) {
                 dash_help(T(S_H_HOTKEY), HELP_ON_RESUME);
+                /* X (Delete) takes its key off: none (#468) */
+                clearable = h != IM_HK_MENU;
+                if (D.in.x && im_clear_hotkey(&D.global, h)) {
+                    dash_save_cfg();
+                }
             }
         }
         for (int h = 0; h < IM_HOTKEYS; h++) {
             static const char *const k_names[IM_HOTKEYS] = {"menu", "save", "load", "turbo", "turbotoggle", "pause", "shot",
-                                                            "full"};
+                                                            "full", "fps"};
             char key[24], label[96];
             snprintf(key, sizeof(key), "hkpad.%s", k_names[h]);
             snprintf(label, sizeof(label), "%s  (%s)", T(im_hotkey_label(h)), T(S_HK_PAD));
@@ -533,6 +539,10 @@ void scr_settings(void)
             }
             if (list_selected(&l)) {
                 dash_help(T(S_H_HOTKEY_PAD), HELP_ON_RESUME);
+                clearable = cur != 0;
+                if (D.in.x) {
+                    cfg_set(&D.global, key, "none");    /* (#468) */
+                }
             }
             if (delta) {
                 cfg_set(&D.global, key, im_hkpad_value((cur + (delta > 0 ? 1 : n - 1)) % n));
@@ -547,7 +557,7 @@ void scr_settings(void)
         dash_pop();
     }
     /* X takes the selected folder or file out: said only on them (#336) */
-    draw_hints(T(S_CHANGE), T(S_BACK), removable ? T(S_REMOVE) : NULL, NULL);
+    draw_hints(T(S_CHANGE), T(S_BACK), removable ? T(S_REMOVE) : clearable ? T(S_CLEAR) : NULL, NULL);
 }
 
 /* ------------------------------------------------------------ a game's */
@@ -1361,12 +1371,15 @@ void scr_states(void)
 
 void scr_controls(void)
 {
+    if (!D.editing_game) {
+        scr_padmap();   /* the global ones: the Duke's screen */
+        return;
+    }
     const float W = ui_w(), H = ui_h();
     char title[96];
     snprintf(title, sizeof(title), "%s — %s %d", T(D.editing_game ? S_GAME_CONTROLS : S_CONTROLS), T(S_PLAYER),
              D.player + 1);     /* a game's own, named apart from the global ones (#404) */
     draw_header(title, D.editing_game && D.cur ? D.cur->g.title : NULL);
-    Config *c = D.editing_game ? &D.game : &D.global;
     List l;
     list_begin(&l, 74, 150, W - 148, H - 244, 52);
     if (D.editing_game) {
@@ -1421,31 +1434,10 @@ void scr_controls(void)
                 cfg_set(&D.game, "map.custom", "1");
             }
         }
-    } else {
-        char val[128];
-        im_device_name(c, D.player, val, sizeof(val));
-        int delta = 0;
-        list_row(&l, T(S_DEVICE), val, &delta);
-        if (delta) {
-            im_cycle_device(c, D.player, delta);
-        }
     }
-    if (!D.editing_game || cfg_bool(&D.game, "map.custom", false)) {
-        for (int i = 0; i < IM_INPUTS; i++) {
-            char val[96];
-            im_binding_name(c, D.player, i, val, sizeof(val));
-            if (list_row(&l, im_input_label(i), val, NULL)) {
-                D.remap_target = i;
-                D.remap_since = ui_time();
-                dash_push(SCR_REMAP);
-            }
-            if (list_selected(&l) && D.in.x) {
-                im_unbind(c, D.player, i);
-            }
-        }
-        if (list_row(&l, T(S_RESET_DEFAULTS), NULL, NULL)) {
-            im_clear_map(c, D.player);
-        }
+    /* the game's own buttons: on the Duke's picture (#455) */
+    if (cfg_bool(&D.game, "map.custom", false) && list_row(&l, T(S_REMAP), NULL, NULL)) {
+        dash_push(SCR_PADMAP);
     }
     list_end(&l);
     if (D.in.lb || D.in.rb) {
@@ -1455,7 +1447,7 @@ void scr_controls(void)
         dash_save_cfg();
         dash_pop();
     }
-    draw_hints(T(S_REMAP), T(S_BACK), T(S_DELETE), NULL);
+    draw_hints(T(S_CHANGE), T(S_BACK), NULL, NULL);
 }
 
 /* ------------------------------------------------------------ the sticks */
@@ -1776,46 +1768,89 @@ void scr_remap(void)
     const float W = ui_w(), H = ui_h();
     Config *c = D.editing_game ? &D.game : &D.global;
     const bool hotkey = D.remap_target >= 1000;
+    const bool run = !hotkey && D.remap_qn > 1;     /* one of a run (a stick's ways, all of them) */
     const char *what = hotkey ? T(im_hotkey_label(D.remap_target - 1000)) : im_input_label(D.remap_target);
     ui_rect(0, 0, W, H, (UiColor){0, 0, 0, 150});
-    ui_orb(W / 2, H * 0.36f, 50, 0.5f);
+    if (hotkey) {
+        ui_orb(W / 2, H * 0.36f, 50, 0.5f);
+    } else {
+        pad_draw_target(W / 2, H * 0.06f, fminf(430, W * 0.44f), D.remap_target);   /* the Duke, it lit (#455) */
+    }
     ui_text(W / 2, H * 0.55f, T(S_PRESS_INPUT), 28, UI_FONT_REGULAR, UI_WHITE, UI_ALIGN_CENTER);
     ui_text(W / 2, H * 0.62f, what, 40, UI_FONT_BOLD, UI_GREEN_HI, UI_ALIGN_CENTER);
     const float left = 6 - (float)(ui_time() - D.remap_since);
-    char t[32];
-    snprintf(t, sizeof(t), "%.0f", left > 0 ? left : 0);
+    char t[48];
+    if (run) {
+        snprintf(t, sizeof(t), "%.0f      %d / %d", left > 0 ? left : 0, D.remap_qi + 1, D.remap_qn);
+    } else {
+        snprintf(t, sizeof(t), "%.0f", left > 0 ? left : 0);
+    }
     ui_text(W / 2, H * 0.72f, t, 26, UI_FONT_REGULAR, UI_GREY, UI_ALIGN_CENTER);
+    /* how to leave it as it was, and a shortcut's how to have none (#468):
+     * Esc and Delete, or B and X (a shortcut takes keys, not buttons); a
+     * game's input takes any button, so only the keyboard's */
+    const bool clearable = hotkey && D.remap_target - 1000 != IM_HK_MENU;
+    if (hotkey || !D.in.pad) {
+        draw_hints(NULL, T(S_CANCEL), clearable ? T(S_CLEAR) : NULL, NULL);
+    }
     if (ui_time() - D.remap_since < 0.3) {
         return;     /* the press that opened it */
     }
-    bool done = left <= 0;
+    bool done = left <= 0, cancel = false;
     const SDL_Keycode k = D.in.key;
     const bool modifier = k == SDLK_LCTRL || k == SDLK_RCTRL || k == SDLK_LALT || k == SDLK_RALT ||
                           k == SDLK_LSHIFT || k == SDLK_RSHIFT || k == SDLK_LGUI || k == SDLK_RGUI;
-    if (D.in.key == SDLK_ESCAPE) {
+    /* in a run, the key or element the last one took isn't this one's: still
+     * held from it (a key repeating, a stick still pushed) */
+    const int axis = D.in.pad_axis ? 1000 + ((D.in.pad_axis < 0 ? -D.in.pad_axis : D.in.pad_axis) - 1) * 2 +
+                                         (D.in.pad_axis < 0)
+                                   : 0;
+    if (D.in.key == SDLK_ESCAPE || (hotkey && D.in.pad_button == SDL_GAMEPAD_BUTTON_EAST)) {
+        done = cancel = true;
+    } else if (clearable && (D.in.key == SDLK_DELETE || D.in.pad_button == SDL_GAMEPAD_BUTTON_WEST)) {
+        im_clear_hotkey(c, D.remap_target - 1000);
         done = true;
     } else if (hotkey && modifier) {
         /* Ctrl, Alt or Shift: the key that goes with them still to come */
-    } else if (D.in.key) {
+    } else if (D.in.key && !(run && D.in.key == D.remap_last_key)) {
         if (hotkey) {
             im_set_hotkey(c, D.remap_target - 1000, D.in.key, D.in.mod);
         } else {
             im_bind_key(c, D.player, D.remap_target, D.in.key);
+            D.remap_last_key = D.in.key;
+            D.remap_last_pad = -1;
         }
         done = true;
-    } else if (!hotkey && D.in.pad_button >= 0) {
+    } else if (!hotkey && D.in.pad_button >= 0 && !(run && 1 + D.in.pad_button == D.remap_last_pad)) {
         im_bind_button(c, D.player, D.remap_target, D.in.pad_button);
+        D.remap_last_pad = 1 + D.in.pad_button;
+        D.remap_last_key = 0;
         done = true;
     } else if (!hotkey && D.in.mouse_button >= SDL_BUTTON_LEFT && D.in.mouse_button <= SDL_BUTTON_X2) {
         /* a mouse button, in the key's place (#255) */
-        im_bind_key(c, D.player, D.remap_target, (SDL_Keycode)(IM_KEY_MOUSE | (unsigned)D.in.mouse_button));
-        done = true;
-    } else if (!hotkey && D.in.pad_axis) {
+        const SDL_Keycode mk = (SDL_Keycode)(IM_KEY_MOUSE | (unsigned)D.in.mouse_button);
+        if (!(run && mk == D.remap_last_key)) {
+            im_bind_key(c, D.player, D.remap_target, mk);
+            D.remap_last_key = mk;
+            D.remap_last_pad = -1;
+            done = true;
+        }
+    } else if (!hotkey && axis && !(run && axis == D.remap_last_pad)) {
         im_bind_axis(c, D.player, D.remap_target, D.in.pad_axis);
+        D.remap_last_pad = axis;
+        D.remap_last_key = 0;
         done = true;
     }
     if (done) {
         dash_save_cfg();
+        if (!cancel && !hotkey && D.remap_qi + 1 < D.remap_qn) {
+            /* the run's next (Esc ends it; one let time out stays as it was) */
+            D.remap_qi++;
+            D.remap_target = D.remap_queue[D.remap_qi];
+            D.remap_since = ui_time();
+            return;
+        }
+        D.remap_qn = 0;
         D.sp--;     /* back without the back press reaching the list */
     }
 }

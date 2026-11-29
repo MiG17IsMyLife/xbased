@@ -33,6 +33,7 @@ const NcChihiroDrive *nc_chihiro_drive_for(const char *game_id)
     case NC_CHIHIRO_MAHJONG:
     case NC_CHIHIRO_HOTD3:
     case NC_CHIHIRO_OLLIE_KING:
+    case NC_CHIHIRO_GBOS:
         return NULL;
     }
     return NULL;

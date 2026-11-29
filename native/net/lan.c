@@ -706,6 +706,26 @@ static void twin(const struct sockaddr_in *from)
     nc_net_twin(from->sin_addr.s_addr);     /* the app says so */
 }
 
+/* A cabinet on the other transport (TCP here, UDP there, or the other way):
+ * heard, but the two never link. Said once for each address. */
+static void mismatch(const struct sockaddr_in *from, bool tcp)
+{
+    static uint32_t s_told[8];
+    for (unsigned i = 0; i < 8; i++) {
+        if (s_told[i] == from->sin_addr.s_addr) {
+            return;
+        }
+        if (!s_told[i]) {
+            s_told[i] = from->sin_addr.s_addr;
+            break;
+        }
+    }
+    char a[INET_ADDRSTRLEN];
+    inet_ntop(AF_INET, &from->sin_addr, a, sizeof(a));
+    nc_log("xbased-native-net", "lan: the cabinet at %s uses %s, this one %s: they can't link (set the same "
+           "transport on both)", a, tcp ? "UDP" : "TCP", tcp ? "TCP" : "UDP");
+}
+
 static void poll_discovery(struct pollfd *fds, bool tcp)
 {
     const time_t interval = g_lan.multicast || tcp ? 1 : HELLO_S;
@@ -741,6 +761,9 @@ static void poll_discovery(struct pollfd *fds, bool tcp)
         const bool discovery = is_hello(buf, (size_t)r);
         const bool tcp_peer = discovery && r >= 26 + (ssize_t)sizeof(tcp_tag) &&
                               !memcmp(buf + 26, tcp_tag, sizeof(tcp_tag));
+        if (discovery && tcp != tcp_peer) {
+            mismatch(&from, tcp);
+        }
         if (!tcp || tcp_peer) {
             learn(buf + 6, &from, tcp_peer);
         }

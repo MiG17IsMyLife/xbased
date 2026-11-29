@@ -103,6 +103,8 @@ add_library(nc_chihiro STATIC
   dev/chihiro/coin_settings.c
   dev/chihiro/jvs.c
   dev/chihiro/crp1231.c
+  dev/chihiro/hw210.c
+  dev/chihiro/ic_cards.c
   dev/chihiro/drive.c
   dev/chihiro/v257.c
   dev/chihiro/sega_servo.c

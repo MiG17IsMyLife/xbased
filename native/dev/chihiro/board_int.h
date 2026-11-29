@@ -20,6 +20,11 @@ void chihiro_cards_init(const NcChihiroStorage *storage);
  * or takes back one still sticking out of the slot. */
 void chihiro_cards_button(void);
 
+/* ic_cards.c: the same for Gundam's IC card drawer (hw210.h); on says the
+ * cabinet has one. */
+void chihiro_ic_cards_init(const NcChihiroStorage *storage, bool on);
+void chihiro_ic_cards_button(void);
+
 /* backup.c: loads the settings and SRAM from save (NULL or "": no file). */
 void chihiro_backup_load(ChihiroUsbBoard *qc, const char *save);
 

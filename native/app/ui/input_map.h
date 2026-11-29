@@ -124,6 +124,7 @@ typedef enum {
     IM_CAB_MAHJONG = NC_CHIHIRO_MAHJONG,
     IM_CAB_HOTD3 = NC_CHIHIRO_HOTD3,
     IM_CAB_OLLIE_KING = NC_CHIHIRO_OLLIE_KING,
+    IM_CAB_GBOS = NC_CHIHIRO_GBOS,
 } ImCabinet;
 ImCabinet im_cabinet_of(const char *key_or_game_id);
 /* False for a control the cabinet doesn't have (OutRun 2 and Crazy Taxi:
@@ -131,7 +132,7 @@ ImCabinet im_cabinet_of(const char *key_or_game_id);
 bool im_cabinet_has(ImCabinet cabinet, int input);
 bool im_cabinet_has_wheel(ImCabinet cabinet);
 /* The control's name on that cabinet (Crazy Taxi: D, R and JUMP; Ollie
- * King: the deck and its LEFT/RIGHT buttons). */
+ * King: the deck and its LEFT/RIGHT buttons; Gundam: its levers). */
 enum UiStr im_cabinet_label(ImCabinet cabinet, int input);
 /* The control's default wheel button, 1-based, 0 none. */
 int im_cabinet_wheel_default(ImCabinet cabinet, int input);

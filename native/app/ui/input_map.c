@@ -259,16 +259,21 @@ ImCabinet im_cabinet_of(const char *key)
 /* OutRun 2's cabinet: steering, pedals, a two-way shift lever, START,
  * VIEW CHANGE, coin, TEST and SERVICE. Crazy Taxi's: the same with a D/R
  * lever and a JUMP button on it. Ollie King's: a deck (swing, nose, tail),
- * LEFT/RIGHT buttons, START, coin, TEST and SERVICE, no wheel. */
+ * LEFT/RIGHT buttons, START, coin, TEST and SERVICE, no wheel. Gundam's:
+ * two levers (stick, trigger, button), a pedal and a card reader. */
 bool im_cabinet_has_wheel(ImCabinet cabinet)
 {
-    return cabinet != IM_CAB_MAHJONG && cabinet != IM_CAB_HOTD3 && cabinet != IM_CAB_OLLIE_KING;
+    return cabinet != IM_CAB_MAHJONG && cabinet != IM_CAB_HOTD3 && cabinet != IM_CAB_OLLIE_KING &&
+           cabinet != IM_CAB_GBOS;
 }
 
 bool im_cabinet_has(ImCabinet cabinet, int input)
 {
     if (cabinet == IM_CAB_OLLIE_KING) {
         return input != IM_CAB_ACCEL && input != IM_CAB_BRAKE && input != IM_CAB_CARD;
+    }
+    if (cabinet == IM_CAB_GBOS) {
+        return input != IM_CAB_INTRUDE;
     }
     if (!im_cabinet_has_wheel(cabinet)) {
         return input == IM_CAB_START || input == IM_CAB_COIN || input == IM_CAB_TEST || input == IM_CAB_SERVICE;
@@ -294,6 +299,18 @@ enum UiStr im_cabinet_label(ImCabinet cabinet, int input)
         case IM_CAB_SHIFT_DOWN: return S_CH_BOARD_REAR;
         case IM_CAB_VIEW: return S_CH_LEFT_BUTTON;
         case IM_CAB_INTRUDE: return S_CH_RIGHT_BUTTON;
+        default: break;
+        }
+    }
+    if (cabinet == IM_CAB_GBOS) {
+        switch (input) {
+        case IM_CAB_LEFT: return S_CH_LEVER_LEFT;
+        case IM_CAB_RIGHT: return S_CH_LEVER_RIGHT;
+        case IM_CAB_BRAKE: return S_CH_LEFT_TRIGGER;
+        case IM_CAB_ACCEL: return S_CH_RIGHT_TRIGGER;
+        case IM_CAB_SHIFT_DOWN: return S_CH_LEFT_LEVER_BUTTON;
+        case IM_CAB_SHIFT_UP: return S_CH_RIGHT_LEVER_BUTTON;
+        case IM_CAB_VIEW: return S_CH_PEDAL;
         default: break;
         }
     }
@@ -473,7 +490,7 @@ void im_cabinet_path(ImCabinet cabinet, char *out, size_t n)
     static const char *const names[] = {
         [IM_CAB_MAXIMUM_TUNE] = "MAXIMUM_TUNE", [IM_CAB_OUTRUN] = "OUTRUN", [IM_CAB_CRAZY_TAXI] = "CRAZY_TAXI",
         [IM_CAB_MAHJONG] = "MAHJONG", [IM_CAB_HOTD3] = "HOTD3",
-        [IM_CAB_OLLIE_KING] = "OLLIE_KING",
+        [IM_CAB_OLLIE_KING] = "OLLIE_KING", [IM_CAB_GBOS] = "GBOS",
     };
     const char *name = (unsigned)cabinet < SDL_arraysize(names) && names[cabinet] ? names[cabinet] : "OTHER";
     snprintf(out, n, "%sgames/CH-CAB-%s.ini", cfg_data_dir(), name);
@@ -522,7 +539,7 @@ void im_cabinet_migrate(void)
     files.n = 0;
     SDL_EnumerateDirectory(games, game_file, &files);
     static Config game;
-    for (int cab = IM_CAB_MAXIMUM_TUNE; cab <= IM_CAB_OLLIE_KING; cab++) {
+    for (int cab = IM_CAB_MAXIMUM_TUNE; cab <= IM_CAB_GBOS; cab++) {
         char shared_path[1100];
         im_cabinet_path((ImCabinet)cab, shared_path, sizeof(shared_path));
         if (SDL_GetPathInfo(shared_path, NULL)) {
@@ -622,8 +639,8 @@ void im_resolve_cabinet(ImMap *m, const Config *global, const Config *game, ImCa
         cabinet_binding(global, game, IM_CAB_GEAR(gear), &m->gear_key[gear - 1], &m->gear_pad[gear - 1]);
     }
     /* Steering is a single horizontal axis; Ollie King's stick also tips
-     * the deck forward and back. */
-    if (cabinet != IM_CAB_OLLIE_KING) {
+     * the deck forward and back, Gundam's moves a lever four ways. */
+    if (cabinet != IM_CAB_OLLIE_KING && cabinet != IM_CAB_GBOS) {
         for (int slot = IM_LUP; slot <= IM_LDOWN; slot++) {
             m->key[0][slot] = SDLK_UNKNOWN;
             m->pad[0][slot] = 0;

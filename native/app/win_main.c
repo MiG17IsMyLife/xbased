@@ -225,6 +225,20 @@ static void resolve_game_input(const Config *global, const Config *game)
     }
 }
 
+/* Link play's network: how this PC reaches the other cabinets, the same for
+ * every game (scr_chihiro_link saves them in the global settings). */
+static bool link_network_key(const char *key)
+{
+    static const char *const keys[] = {"chihiro.link_transport", "chihiro.link_subnet", "chihiro.link_ip",
+                                       "chihiro.peers"};
+    for (size_t i = 0; i < sizeof(keys) / sizeof(*keys); i++) {
+        if (!strcmp(key, keys[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void game_options(const char *disc)
 {
     XdGame g;
@@ -250,6 +264,13 @@ static void game_options(const char *disc)
     g_nargs = g_ncfg_args;
     for (int i = 0; i < c.n; i++) {
         char a[600];
+        if (link_network_key(c.key[i])) {
+            /* the PC's, the global settings' (the link screen edits those):
+             * a game's copy, left by an older build, overrode them unseen */
+            nc_log("xbased-app", "%s=%s of the game's left out: the global setting's used", c.key[i],
+                   c.flag[i] ? "" : c.val[i]);
+            continue;
+        }
         if (c.flag[i]) {
             snprintf(a, sizeof(a), "%s", c.key[i]);
         } else {
@@ -2867,7 +2888,11 @@ int main(int argc, char *argv[])
             snprintf(dir, sizeof(dir), "%schihiro", g_data_dir);
         }
         setenv("NC_CHIHIRO_DIR", dir, 0);
-        nc_chihiro_card_load_setting(opt_value("chihiro.card"));
+        if (im_cabinet_of(g_key) == IM_CAB_GBOS) {
+            nc_chihiro_ic_card_load_setting(opt_value("chihiro.card"));
+        } else {
+            nc_chihiro_card_load_setting(opt_value("chihiro.card"));
+        }
         const char *region = opt_value("chihiro.region");
         if (region) {
             setenv("NC_CHIHIRO_REGION", region, 1);

@@ -2,7 +2,8 @@
  * Chihiro baseboard SC device (baseboard.h): two serial ports (UARTs).
  *
  *   channel 0  card reader (38,400 baud) or Elo touchscreen (19,200 baud)
- *   channel 1  the game's drive board (drive.h), 31,250 baud
+ *   channel 1  the game's drive board (drive.h), 31,250 baud, or Gundam's
+ *              IC card reader (hw210.h)
  *
  * SC vendor requests:
  *   0x1a / 0x1b  receive from channel 0 / 1
@@ -15,6 +16,7 @@
  * send them.
  */
 #include "baseboard.h"
+#include "hw210.h"
 #include "trace.h"
 
 #include <string.h>
@@ -41,8 +43,9 @@ static void drive_line_fill(ChihiroUart *uart, uint64_t from_ns)
 {
     const unsigned cap = sizeof(uart->line);
     uint8_t byte;
-    while ((uart->line_tail + 1) % cap != uart->line_head && nc_chihiro_drive && nc_chihiro_drive->tx &&
-           nc_chihiro_drive->tx(&byte)) {
+    while ((uart->line_tail + 1) % cap != uart->line_head &&
+           (chihiro_hw210_on() ? chihiro_hw210_tx(&byte)
+                               : nc_chihiro_drive && nc_chihiro_drive->tx && nc_chihiro_drive->tx(&byte))) {
         uint64_t due = from_ns;
         if (uart->line_head != uart->line_tail) {
             const uint64_t last = uart->line_due_ns[(uart->line_tail + cap - 1) % cap];
@@ -132,7 +135,9 @@ void chihiro_sc_send(ChihiroUsbBoard *b, unsigned channel, const uint8_t *bytes,
     for (unsigned i = 0; i < n; i++) {
         uart->tx_until_ns += uart_byte_ns(channel);
         if (channel) {
-            if (nc_chihiro_drive && nc_chihiro_drive->rx) {
+            if (chihiro_hw210_on()) {
+                chihiro_hw210_rx(bytes[i]);
+            } else if (nc_chihiro_drive && nc_chihiro_drive->rx) {
                 nc_chihiro_drive->rx(bytes[i]);
             }
             /* An answer starts once the byte that completed the frame is in. */

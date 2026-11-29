@@ -203,7 +203,7 @@ bool nc_core_boot(NcCore *c, int disc_fd, const NcBootOptions *boot)
         nc_chihiro_board_id(getenv("NC_CHIHIRO_MEDIA_ID"), serial, false, media_id);
         setenv("NC_CHIHIRO_MAIN_ID", main_id, 1);   /* the baseboard's EEPROM (nc_chihiro_board_init) */
         nc_log("xbased-native-chihiro", "MAIN BD ID %s, MEDIA BD ID %s", main_id, media_id);
-        nc_chihiro_media_init(media_id);
+        nc_chihiro_media_init(media_id, nc_chihiro_net_firmware(chihiro.game_id));
         if (cabinet) {
             if (!nc_chihiro_lpc_load_network(firmware, media_id, cabinet)) {
                 cabinet = 0;

@@ -124,6 +124,7 @@ static const struct {
     const char *title;
     NcChihiroCabinet cabinet;
     bool type1;             /* a Type-1 media board (nc_chihiro_type1_media) */
+    uint16_t net_firmware;  /* nc_chihiro_net_firmware, 0 for 13.05 */
 } k_games[] = {
     {"SBHQ", "SBHQ", "Wangan Midnight Maximum Tune", NC_CHIHIRO_MAXIMUM_TUNE},
     {"SBKD", "SBKD", "Wangan Midnight Maximum Tune 2", NC_CHIHIRO_MAXIMUM_TUNE},
@@ -133,6 +134,8 @@ static const struct {
     {"SBME", "SBME", "Sega Network Taisen Mahjong MJ3 Evolution", NC_CHIHIRO_MAHJONG},
     {"SBFN", "SBFN", "The House of the Dead III", NC_CHIHIRO_HOTD3, true},
     {"SBHF", "SBHF", "Ollie King", NC_CHIHIRO_OLLIE_KING},
+    /* SBJK Needs network board firmware 12.09, its check (gs.xbe 0x64999) wants a minor version of 9 or more, so 13.05 fails with Error 14. */
+    {"SBJK", "SBJK", "Gundam Battle Operating Simulator", NC_CHIHIRO_GBOS, false, 0x1209},
     /* OutRun 2's internal beta (XBE of 2003-09-10, boot.id dated 2003-09-09). */
     {{'G', 'B', 'Z', 0}, "SGBZ", "OutRun 2 (Beta)", NC_CHIHIRO_OUTRUN},
 };
@@ -164,6 +167,12 @@ bool nc_chihiro_type1_media(const char *game_id)
 {
     const int i = game_of_id(game_id);
     return i >= 0 && k_games[i].type1;
+}
+
+uint16_t nc_chihiro_net_firmware(const char *game_id)
+{
+    const int i = game_of_id(game_id);
+    return i >= 0 && k_games[i].net_firmware ? k_games[i].net_firmware : 0x1305;
 }
 
 /* k_games' entry for boot.id's 4 ID bytes, -1 for a game xbased doesn't run. */

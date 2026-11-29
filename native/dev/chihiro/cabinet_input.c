@@ -42,12 +42,26 @@
  *                     8 bits and its BOARD CALIBRATION learns centre, left
  *                     and right (default 0x8000, 0x9000, 0x7000)
  *   coin slot 0       counts coins
+ *
+ * Gundam Battle Operating Simulator (its test menu's INPUT TEST,
+ * gs_gtest.xbe at 0x00015100; the cabinet has a lever for each hand and
+ * a pedal):
+ *   system switches   0x80 TEST
+ *   player 1 byte 0   0x80 START, 0x40 SERVICE, then the left lever:
+ *                     0x20 UP, 0x10 DOWN, 0x08 LEFT, 0x04 RIGHT,
+ *                     0x02 TRIGGER, 0x01 BUTTON
+ *   player 1 byte 1   0x80 CARD IN: a card in the drawer (hw210.h)
+ *   player 2 byte 0   the right lever, the same bits
+ *   analog 1          PEDAL; the game uses the top 8 bits and its test
+ *                     menu sets PEDAL MIN and MAX
+ *   coin slot 0       counts coins
  */
 #include "native/dev/chihiro/cabinet_input.h"
 #include "native/dev/chihiro/board.h"
 #include "native/core/chihiro_boot.h"
 
 #include "board_int.h"
+#include "hw210.h"
 
 #include <pthread.h>
 #include <string.h>
@@ -163,6 +177,14 @@ static uint16_t wmmt_pedal(uint16_t travel)
     return MIN(travel, saturate) * (320u << 6) / saturate;
 }
 
+/* A Gundam lever's switches: a stick pushed more than halfway (right and
+ * forward positive), the trigger and the button on top. */
+static uint8_t gbos_lever(int16_t x, int16_t y, bool trigger, bool button)
+{
+    return (y > 0x4000 ? 0x20 : 0) | (y < -0x4000 ? 0x10 : 0) | (x < -0x4000 ? 0x08 : 0) | (x > 0x4000 ? 0x04 : 0) |
+           (trigger ? 0x02 : 0) | (button ? 0x01 : 0);
+}
+
 bool chihiro_input_poll(NcJvs *j)
 {
     const NcChihiroInput merged = merged_input();
@@ -173,11 +195,13 @@ bool chihiro_input_poll(NcJvs *j)
         __atomic_store_n(&g_test_at_ns, host_ns(), __ATOMIC_RELEASE);
     }
 
-    static bool coin_before;
+    static bool coin_before, card_before;
     if (in->coin && !coin_before) {
         j->coin_count[0]++;
     }
     coin_before = in->coin;
+    const bool card_pressed = in->card && !card_before;
+    card_before = in->card;
     j->system_switches = in->test ? 0x80 : 0x00;
     j->player_switches[0][0] = (in->start ? 0x80 : 0) | (in->service ? 0x40 : 0);
     if (g_cabinet == NC_CHIHIRO_HOTD3) {
@@ -210,11 +234,22 @@ bool chihiro_input_poll(NcJvs *j)
         j->analog[1] = (uint16_t)(0x8000 - ((int)in->steering - 0x8000) / 8);
         return false;
     }
+    if (g_cabinet == NC_CHIHIRO_GBOS) {
+        /* Two levers, each a 4-way stick with a trigger and a button. */
+        const int16_t lx = (int16_t)(in->steering - 0x8000);
+        j->player_switches[0][0] |= gbos_lever(lx, in->pitch, in->brake > 0x8000, in->shift_down);
+        j->player_switches[1][0] = gbos_lever(in->right_x, in->right_y, in->gas > 0x8000, in->shift_up);
+        j->player_switches[0][1] = chihiro_hw210_card_in() ? 0x80 : 0;
+        j->player_switches[1][1] = 0;
+        j->analog[0] = 0;
+        j->analog[1] = in->view ? 0xFFFF : 0;
+        return card_pressed;
+    }
 
     /* Sequential shifting: each press of shift up/down moves one gear.
      * The buttons' previous state finds the moment they go down. */
     static int gear;
-    static bool up_before, down_before, card_before;
+    static bool up_before, down_before;
     if (!in->h_shifter && in->shift_up && !up_before && gear < 6) {
         gear++;
     }
@@ -255,7 +290,5 @@ bool chihiro_input_poll(NcJvs *j)
         const uint8_t gate = k_gate[in->h_shifter ? (in->gear <= 6 ? in->gear : 0) : gear];
         j->player_switches[0][1] = gate | (in->view ? 0x02 : 0) | (in->perspective ? 0x01 : 0);
     }
-    const bool card_pressed = in->card && !card_before;
-    card_before = in->card;
     return card_pressed;
 }

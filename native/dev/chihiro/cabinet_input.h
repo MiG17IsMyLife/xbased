@@ -23,6 +23,7 @@ typedef struct NcChihiroInput {
     uint16_t steering;      /* 0x0000 full left, 0x8000 centre, 0xFFFF full right */
     uint16_t gas, brake;    /* 0 released .. 0xFFFF fully pressed */
     int16_t pitch;          /* the stick forward (+) or back (-), 0 centre */
+    int16_t right_x, right_y;   /* the pad's right stick: right (+), forward (+) */
     bool test, service, coin, start, view, perspective;
     bool shift_up, shift_down;  /* sequential shifting (ignored with h_shifter) */
     bool h_shifter;         /* true: "gear" selects the gear directly */

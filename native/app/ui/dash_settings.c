@@ -444,10 +444,13 @@ static void coin_rows(List *l)
     }
 }
 
+/* The card to insert: Maximum Tune's magnetic cards (cards.h), or
+ * Gundam's IC cards (ic_cards.h). */
 static void card_row(List *l)
 {
+    const bool ic = im_cabinet_of(D.cur->g.key) == IM_CAB_GBOS;
     char filename[NC_CHIHIRO_CARD_NAME_CAP];
-    nc_chihiro_card_selected(filename);
+    (ic ? nc_chihiro_ic_card_selected : nc_chihiro_card_selected)(filename);
     int delta = 0;
     if (list_row(l, T(S_CH_CARD_SELECT), filename[0] ? filename : T(S_CH_CARD_LATEST), &delta)) {
         delta = 1;
@@ -456,11 +459,11 @@ static void card_row(List *l)
         dash_help(T(S_H_CH_CARD), HELP_NOW);
     }
     if (delta) {
-        nc_chihiro_card_step(filename, delta);
+        (ic ? nc_chihiro_ic_card_step : nc_chihiro_card_step)(filename, delta);
         char value[sizeof(filename) + sizeof("file:")];
         snprintf(value, sizeof(value), "file:%s", filename);
         cfg_set(&D.game, "chihiro.card", value);
-        nc_chihiro_card_select(filename);
+        (ic ? nc_chihiro_ic_card_select : nc_chihiro_card_select)(filename);
     }
 }
 

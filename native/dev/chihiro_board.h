@@ -17,6 +17,7 @@
 #include "native/dev/chihiro/board_setup.h"
 #include "native/dev/chihiro/cabinet_input.h"
 #include "native/dev/chihiro/cards.h"
+#include "native/dev/chihiro/ic_cards.h"
 #include "native/dev/chihiro/lpc.h"
 #include "native/dev/chihiro/media.h"
 #include "native/dev/chihiro/storage.h"

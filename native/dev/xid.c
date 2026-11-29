@@ -357,6 +357,8 @@ static void chihiro_controls(const NcPadState *s)
     memset(&in, 0, sizeof(in));
     in.steering = (uint16_t)(0x8000 + s->lx);
     in.pitch = s->ly;
+    in.right_x = s->rx;
+    in.right_y = s->ry;
     in.gas = (uint16_t)(s->analog[7] * 257u);
     in.brake = (uint16_t)(s->analog[6] * 257u);
     in.card = s->analog[0] >= 0x30;

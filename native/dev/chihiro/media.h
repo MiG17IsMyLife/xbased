@@ -21,8 +21,9 @@
 extern "C" {
 #endif
 
-/* Sets the media board's serial (the game's MEDIA BD ID), 16 characters. */
-void nc_chihiro_media_init(const char serial[16]);
+/* Sets the media board's serial (the game's MEDIA BD ID), 16 characters,
+ * and the network board firmware version it reports (0x1305 = 13.05). */
+void nc_chihiro_media_init(const char serial[16], uint16_t net_firmware);
 
 /*
  * One DIMM mailbox command. command and reply are 8 words; the upper 16

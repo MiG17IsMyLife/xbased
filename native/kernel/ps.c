@@ -631,12 +631,15 @@ static uint64_t PsCreateSystemThreadEx(NcKernel *k, NcFrame *f, const uint32_t *
     }
     nc_context_init(k->cpu, &t->ctx, eip, esp);
 
+    /* The console's thread ID is its handle (ETHREAD.UniqueThread): Gundam
+     * Battle Operating Simulator gives CreateThread's ID to GetExitCodeThread. */
     uint32_t h = nc_ob_handle(k, t->ethread, NC_OB_THREAD);
+    nc_vm_wr32(k->vm, t->ethread + ET_UNIQUE_THREAD, h);
     if (a[0]) {
         nc_vm_wr32(k->vm, a[0], h);
     }
     if (a[4]) {
-        nc_vm_wr32(k->vm, a[4], t->id);
+        nc_vm_wr32(k->vm, a[4], h);
     }
     t->state = NC_T_READY;
     t->suspend = (a[7] & 0xff) ? 1 : 0;

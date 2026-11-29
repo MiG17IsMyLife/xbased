@@ -2,13 +2,14 @@
  * Chihiro games from their GD-ROM (chihiro_gdrom.h).
  *
  * The disc's high-density area (from LBA 45000) is ISO 9660. The security
- * PIC names a file there and holds the DES key, as MAME's naomigd.cpp
- * reads them: the name every other byte from 0x7C0 and 0x7E0, the key's
- * first seven bytes every other byte from 0x780 and its last at 0x7A0. A
- * 256-byte file of that name names the image itself at 0xC0. The image is
- * decrypted in 8-byte blocks, each on its own, so any sector can be read
- * alone; it is a FATX volume holding the game's files (boot.id, the XBEs,
- * the data), which are written to the cache folder.
+ * PIC (its dump, or MAME's .data summary of it) names a file there and
+ * holds the DES key, as MAME's naomigd.cpp reads them: the name every
+ * other byte from 0x7C0 and 0x7E0, the key's first seven bytes every other
+ * byte from 0x780 and its last at 0x7A0. A 256-byte file of that name
+ * names the image itself at 0xC0. The image is decrypted in 8-byte blocks,
+ * each on its own, so any sector can be read alone; it is a FATX volume
+ * holding the game's files (boot.id, the XBEs, the data), which are
+ * written to the cache folder.
  */
 #include "native/core/chihiro_gdrom.h"
 #include "native/core/nc.h"
@@ -202,19 +203,64 @@ typedef struct Pic {
     uint64_t key;
 } Pic;
 
-static void pic_read(const uint8_t *pic, Pic *p)
+/* A PIC as a file holds it: the chip's 16 KB dump (.pic), or MAME's 80-byte
+ * summary (.data: ten 8-byte records, each a tag character and 7 bytes;
+ * '3' the key's first seven bytes, '4' its last, '5' and '6' the name). */
+#define PIC_DATA_SIZE 80u
+
+static bool pic_read(const uint8_t *pic, size_t n, Pic *p)
 {
     memset(p, 0, sizeof(*p));
-    for (int i = 0; i < 7; i++) {
-        p->name[i] = (char)pic[0x7C0 + i * 2];
-        p->name[7 + i] = (char)pic[0x7E0 + i * 2];
-        p->key |= (uint64_t)pic[0x780 + i * 2] << (56 - i * 8);
+    if (n == PIC_SIZE) {
+        for (int i = 0; i < 7; i++) {
+            p->name[i] = (char)pic[0x7C0 + i * 2];
+            p->name[7 + i] = (char)pic[0x7E0 + i * 2];
+            p->key |= (uint64_t)pic[0x780 + i * 2] << (56 - i * 8);
+        }
+        p->key |= pic[0x7A0];
+        return true;
     }
-    p->key |= pic[0x7A0];
+    if (n != PIC_DATA_SIZE) {
+        return false;
+    }
+    for (const uint8_t *r = pic; r < pic + n; r += 8) {
+        switch (r[0]) {
+        case '3':
+            for (int i = 0; i < 7; i++) {
+                p->key |= (uint64_t)r[1 + i] << (56 - i * 8);
+            }
+            break;
+        case '4':
+            p->key |= r[1];
+            break;
+        case '5':
+            memcpy(p->name, r + 1, 7);
+            break;
+        case '6':
+            memcpy(p->name + 7, r + 1, 7);
+            break;
+        default:
+            break;
+        }
+    }
+    return true;
+}
+
+/* The size of a PIC file by its name (.pic or .data), 0 for another file. */
+static size_t pic_file_size(const char *name)
+{
+    const size_t n = strlen(name);
+    if (n > 4 && !strcasecmp(name + n - 4, ".pic")) {
+        return PIC_SIZE;
+    }
+    if (n > 5 && !strcasecmp(name + n - 5, ".data")) {
+        return PIC_DATA_SIZE;
+    }
+    return 0;
 }
 
 /* The PICs in a .zip (stored or deflated), each tried with try_pic. */
-static bool zip_pics(const char *path, bool (*try_pic)(const uint8_t *, void *), void *arg)
+static bool zip_pics(const char *path, bool (*try_pic)(const uint8_t *, size_t, void *), void *arg)
 {
     FILE *f = fopen(path, "rb");
     if (!f) {
@@ -251,8 +297,8 @@ static bool zip_pics(const char *path, bool (*try_pic)(const uint8_t *, void *),
             }
             name[nl] = 0;
             at += 46 + (long)name_len + extra + comment;
-            if (plain != PIC_SIZE || nl < 4 || strcasecmp(name + nl - 4, ".pic") || (method != 0 && method != 8) ||
-                packed > 4 * PIC_SIZE) {
+            const size_t want = pic_file_size(name);
+            if (!want || plain != want || (method != 0 && method != 8) || packed > 4 * PIC_SIZE) {
                 continue;
             }
             uint8_t h[30], in[4 * PIC_SIZE], pic[PIC_SIZE];
@@ -262,7 +308,7 @@ static bool zip_pics(const char *path, bool (*try_pic)(const uint8_t *, void *),
                 continue;
             }
             if (method == 0) {
-                memcpy(pic, in, PIC_SIZE);
+                memcpy(pic, in, want);
             } else {
                 z_stream z = {0};
                 if (inflateInit2(&z, -MAX_WBITS) != Z_OK) {
@@ -271,14 +317,14 @@ static bool zip_pics(const char *path, bool (*try_pic)(const uint8_t *, void *),
                 z.next_in = in;
                 z.avail_in = packed;
                 z.next_out = pic;
-                z.avail_out = PIC_SIZE;
+                z.avail_out = (uInt)want;
                 const int r = inflate(&z, Z_FINISH);
                 inflateEnd(&z);
-                if (r != Z_STREAM_END || z.total_out != PIC_SIZE) {
+                if (r != Z_STREAM_END || z.total_out != want) {
                     continue;
                 }
             }
-            found = try_pic(pic, arg);
+            found = try_pic(pic, want, arg);
         }
     }
     fclose(f);
@@ -291,20 +337,19 @@ typedef struct Match {
 } Match;
 
 /* A PIC whose file is on this disc. */
-static bool pic_matches(const uint8_t *data, void *arg)
+static bool pic_matches(const uint8_t *data, size_t n, void *arg)
 {
     Match *m = arg;
     Pic p;
     uint32_t lba, size;
-    pic_read(data, &p);
-    if (!p.name[0] || !iso_find(m->g, p.name, &lba, &size)) {
+    if (!pic_read(data, n, &p) || !p.name[0] || !iso_find(m->g, p.name, &lba, &size)) {
         return false;
     }
     m->pic = p;
     return true;
 }
 
-/* The PIC for this disc among the .pic and .zip files in its folder. */
+/* The PIC for this disc among the .pic, .data and .zip files in its folder. */
 static bool find_pic(Gd *g, const char *chd, Pic *out)
 {
     char dir[1024];
@@ -323,15 +368,15 @@ static bool find_pic(Gd *g, const char *chd, Pic *out)
     Match m = {.g = g};
     bool found = false;
     for (struct dirent *e; !found && (e = readdir(d));) {
-        const size_t n = strlen(e->d_name);
+        const size_t n = strlen(e->d_name), want = pic_file_size(e->d_name);
         char path[1400];
         snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
         if (n > 4 && !strcasecmp(e->d_name + n - 4, ".zip")) {
             found = zip_pics(path, pic_matches, &m);
-        } else if (n > 4 && !strcasecmp(e->d_name + n - 4, ".pic")) {
+        } else if (want) {
             uint8_t pic[PIC_SIZE];
             FILE *f = fopen(path, "rb");
-            found = f && fread(pic, 1, PIC_SIZE, f) == PIC_SIZE && pic_matches(pic, &m);
+            found = f && fread(pic, 1, want, f) == want && pic_matches(pic, want, &m);
             if (f) {
                 fclose(f);
             }
@@ -488,7 +533,9 @@ static bool write_dir(Fatx *x, uint32_t c, const char *dir, int depth)
 }
 
 /* The FAT's size: the DIMM images round it up to a cluster (Xbox disks to
- * 4 KB); the one whose root holds a valid first entry. */
+ * 4 KB); the one whose root holds a valid first entry. Some images (Gundam
+ * 0079 Card Builder) have a FAT made for a bigger volume than the image;
+ * failing both, the FAT's end is searched for in 4 KB steps. */
 static bool fatx_open(Fatx *x, Gd *g, uint32_t *root)
 {
     uint8_t sb[16];
@@ -505,13 +552,14 @@ static bool fatx_open(Fatx *x, Gd *g, uint32_t *root)
     x->clusters = g->image_size / x->cluster;
     x->wide = x->clusters >= 0xFFF0;
     const uint32_t bytes = (x->clusters + 1) * (x->wide ? 4u : 2u);
-    const uint32_t rounding[2] = {x->cluster, 4096};
+    const uint32_t guesses[2] = {(bytes + x->cluster - 1) / x->cluster * x->cluster, (bytes + 4095) / 4096 * 4096};
+    const uint32_t most = x->wide ? 16u << 20 : 0x10000u * 2;   /* FAT16's largest; FAT32 within 16 MB */
     x->buf = malloc(x->cluster);
-    for (int r = 0; r < 2 && x->buf; r++) {
-        const uint32_t fat_bytes = (bytes + rounding[r] - 1) / rounding[r] * rounding[r];
+    for (uint32_t i = 0, fat_bytes = 0; x->buf && fat_bytes <= most; i++) {
+        fat_bytes = i < 2 ? guesses[i] : (i - 1) * 4096;
         x->data = 0x1000 + (uint64_t)fat_bytes;
         char name[43];
-        if (read_cluster(x, *root) && safe_name(x->buf, name)) {
+        if (fat_bytes >= bytes && read_cluster(x, *root) && safe_name(x->buf, name)) {
             x->fat = malloc(fat_bytes);
             return x->fat && image_read(g, 0x1000, x->fat, fat_bytes);
         }
@@ -548,7 +596,7 @@ static const char *extract(const char *chd, const char *folder)
     Pic pic;
     const char *why = NULL;
     if (!find_pic(&g, chd, &pic)) {
-        why = "The GD-ROM's security PIC isn't beside it: put its .pic, or the .zip holding it, in the same folder.";
+        why = "The GD-ROM's security PIC isn't beside it: put its .pic or .data, or the .zip holding it, in the same folder.";
     } else {
         why = open_image(&g, &pic);
     }

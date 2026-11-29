@@ -37,14 +37,15 @@ enum {
 };
 
 #define DIMM_FIRMWARE 0x0115u       /* media board firmware version */
-#define NET_FIRMWARE 0x1305u        /* network board firmware version (ver1305.bin) */
 #define NET_PACKET_LIMIT 1024u
 
 static char g_serial[16];
+static uint16_t g_net_firmware;     /* network board firmware version, 0x1305 = 13.05 */
 
-void nc_chihiro_media_init(const char serial[16])
+void nc_chihiro_media_init(const char serial[16], uint16_t net_firmware)
 {
     memcpy(g_serial, serial, sizeof(g_serial));
+    g_net_firmware = net_firmware;
 }
 
 /* The DIMM queries. network: asked through the Net DIMM side. */
@@ -59,7 +60,7 @@ static bool dimm_query(bool network, unsigned dimm_factor, uint16_t operation, u
         reply[2] = 100;             /* 100% */
         return true;
     case DIMM_VERSION:
-        reply[1] = network ? 0x00010000u | NET_FIRMWARE : 0x00020000u | DIMM_FIRMWARE;
+        reply[1] = network ? 0x00010000u | g_net_firmware : 0x00020000u | DIMM_FIRMWARE;
         return true;
     case DIMM_SYSTEM:
         if (network) {

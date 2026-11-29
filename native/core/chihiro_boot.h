@@ -51,6 +51,7 @@ typedef enum {
     NC_CHIHIRO_MAHJONG,         /* a touch panel, no wheel */
     NC_CHIHIRO_HOTD3,          /* two JVS aiming devices */
     NC_CHIHIRO_OLLIE_KING,      /* a tilting skateboard deck */
+    NC_CHIHIRO_GBOS,            /* two sticks, a pedal and a card reader */
 } NcChihiroCabinet;
 
 /* The cabinet for a game ID ("SBFY"), Maximum Tune's for one xbased
@@ -60,6 +61,10 @@ NcChihiroCabinet nc_chihiro_cabinet(const char *game_id);
 /* True if the game shipped on a Type-1 media board (the FPGA one) and
  * won't talk to the Type-3 (ASIC) the others use. */
 bool nc_chihiro_type1_media(const char *game_id);
+
+/* The network board firmware version the built-in model reports (0x1305
+ * for 13.05, ver1305.bin's), for a game that wants another. */
+uint16_t nc_chihiro_net_firmware(const char *game_id);
 
 /* How boot.id names the game (32 bytes at 0x80, as "MAXIMUM TUNE 2 Ver.B";
  * builds with the same game ID and region differ here) and the build's

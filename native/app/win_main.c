@@ -219,7 +219,7 @@ static bool want_fullscreen(void)
 static void resolve_game_input(const Config *global, const Config *game)
 {
     if (g_chihiro) {
-        im_resolve_cabinet(&g_map, global, game);
+        im_resolve_cabinet(&g_map, global, game, im_cabinet_of(g_key));
     } else {
         im_resolve(&g_map, global, game);
     }
@@ -452,6 +452,45 @@ static _Noreturn void exit_now(int code)
 #endif
     _exit(code);
 }
+
+#ifdef _WIN32
+/* The frame's window gone and this run still here: the main loop ends it
+ * (exit_now, "the frame's gone"), unless its thread is stuck (a wheel's
+ * DirectInput acquire): then the run went on unseen, its core, its sound
+ * and its network (link play's port, which the next run then couldn't
+ * listen on: the other cabinets reached this one, not the game shown). */
+#define FRAME_WATCHDOG_GRACE_MS 5000
+static DWORD WINAPI frame_watchdog(LPVOID arg)
+{
+    const HWND frame = (HWND)arg;
+    ULONGLONG gone_at = 0;
+    for (;;) {
+        Sleep(500);
+        if (IsWindow(frame)) {
+            gone_at = 0;
+            continue;
+        }
+        const ULONGLONG now = GetTickCount64();
+        if (!gone_at) {
+            gone_at = now;
+        } else if (now - gone_at >= FRAME_WATCHDOG_GRACE_MS) {
+            nc_log("xbased-app", "window: the frame's gone and the run didn't leave in %d s: ended",
+                   FRAME_WATCHDOG_GRACE_MS / 1000);
+            fflush(NULL);
+            TerminateProcess(GetCurrentProcess(), 0);
+        }
+    }
+    return 0;
+}
+
+static void frame_watchdog_start(void)
+{
+    HANDLE t = CreateThread(NULL, 0, frame_watchdog, g_frame, 0, NULL);
+    if (t) {
+        CloseHandle(t);
+    }
+}
+#endif
 
 static void fatal_box(const char *title, const char *msg)
 {
@@ -906,6 +945,12 @@ static void update_pads(bool focused)
         }
         if (g_chihiro && !focused && opt_int("chihiro.focus_input", 0)) {
             memset(&s, 0, sizeof(s));       /* the other window's (chihiro_wheel_poll) */
+        }
+        if (g_chihiro && i == 0) {
+            const bool any = focused || !opt_int("chihiro.focus_input", 0);
+            nc_chihiro_board_gear_key((uint8_t)(any ? im_cabinet_gear_held(&g_map, kb ? keys : NULL,
+                                                                            pad_in_shortcut(pad) ? NULL : pad)
+                                                    : 0));
         }
         nc_pad_set(i, &s);
         if (i == 1 && arcade_aim_active()) {
@@ -2780,7 +2825,7 @@ int main(int argc, char *argv[])
             snprintf(g_key, sizeof(g_key), "CH-BIOS");
             snprintf(g_game_title, sizeof(g_game_title), "Chihiro (SEGABOOT)");
             chihiro_wheel_set_game(g_key);
-            im_resolve_cabinet(&g_map, &global, &none);
+            im_resolve_cabinet(&g_map, &global, &none, IM_CAB_MAXIMUM_TUNE);
         } else {
             im_resolve(&g_map, &global, &none);
         }
@@ -2925,6 +2970,11 @@ int main(int argc, char *argv[])
         if (!fv || strcmp(fv, "0")) {
             g_frame = nc_frame_get(wtitle, want_fullscreen(), g_fs60);
         }
+#ifdef _WIN32
+        if (g_frame) {
+            frame_watchdog_start();
+        }
+#endif
         if (g_frame) {
             /* the frame presents this run's pictures (hle_present_set_remote):
              * its window out of sight; else (no token, or they can't be had,

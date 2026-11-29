@@ -50,6 +50,7 @@ typedef enum {
     NC_CHIHIRO_CRAZY_TAXI,      /* D/R lever and JUMP, a sprung wheel (no motor) */
     NC_CHIHIRO_MAHJONG,         /* a touch panel, no wheel */
     NC_CHIHIRO_HOTD3,          /* two JVS aiming devices */
+    NC_CHIHIRO_OLLIE_KING,      /* a tilting skateboard deck */
 } NcChihiroCabinet;
 
 /* The cabinet for a game ID ("SBFY"), Maximum Tune's for one xbased

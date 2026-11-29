@@ -411,6 +411,7 @@ static void tcp_listen(void)
         .sin_family = AF_INET, .sin_port = htons(c->lan_port), .sin_addr = g_lan.local
     };
     const int fd = tcp_socket();
+    int err = fd < 0 ? nc_net_errno() : 0;
     if (fd >= 0) {
         const int one = 1;
 #ifdef _WIN32
@@ -420,13 +421,20 @@ static void tcp_listen(void)
 #endif
         if (bind(fd, (const struct sockaddr *)&addr, sizeof(addr)) == 0 && listen(fd, TCP_LINKS) == 0) {
             tcp_listener = fd;
-            nc_log("xbased-native-net", "lan: TCP frame transport listening on port %u", c->lan_port);
+            nc_log("xbased-native-net", "lan: TCP frame transport listening on port %u%s", c->lan_port,
+                   tcp_listen_retry ? " (the port free again)" : "");
             return;
         }
+        err = nc_net_errno();
         nc_net_close(fd);
     }
     if (!tcp_listen_retry) {
-        nc_log("xbased-native-net", "lan: TCP listen failed on port %u; retrying", c->lan_port);
+        /* in use: another program, most often an earlier run of xbased's
+         * still going unseen; the other cabinets' streams go to it */
+        nc_log("xbased-native-net", "lan: TCP listen failed on port %u (%s)%s; retrying", c->lan_port,
+               strerror(err),
+               err == EADDRINUSE ? ": another program holds it (an earlier xbased still running?), "
+                                   "the other cabinets can't reach this one" : "");
     }
     tcp_listen_retry = now + 1;
 }
@@ -718,7 +726,14 @@ static void poll_discovery(struct pollfd *fds, bool tcp)
         if (r < 14 || r > NC_NET_FRAME_MAX) {
             continue;                       /* not one of our frames */
         }
-        if (g_lan.own_known && !memcmp(buf + 6, g_lan.own, 6)) {
+        if (!own(NULL)) {
+            /* who this console is not known yet (the network board not on
+             * the network): the run before's hellos, still coming after a
+             * cabinet reboot, were learned as another cabinet's, and with
+             * our MAC every frame went to that address, this PC's */
+            continue;
+        }
+        if (!memcmp(buf + 6, g_lan.own, 6)) {
             g_lan.dropped_own++;            /* our own broadcast, back */
             twin(&from);
             continue;

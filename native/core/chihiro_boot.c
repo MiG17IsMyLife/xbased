@@ -132,6 +132,7 @@ static const struct {
     {"SBFY", "SBFY", "Crazy Taxi High Roller", NC_CHIHIRO_CRAZY_TAXI, true},
     {"SBME", "SBME", "Sega Network Taisen Mahjong MJ3 Evolution", NC_CHIHIRO_MAHJONG},
     {"SBFN", "SBFN", "The House of the Dead III", NC_CHIHIRO_HOTD3, true},
+    {"SBHF", "SBHF", "Ollie King", NC_CHIHIRO_OLLIE_KING},
     /* OutRun 2's internal beta (XBE of 2003-09-10, boot.id dated 2003-09-09). */
     {{'G', 'B', 'Z', 0}, "SGBZ", "OutRun 2 (Beta)", NC_CHIHIRO_OUTRUN},
 };

@@ -22,6 +22,7 @@ extern "C" {
 typedef struct NcChihiroInput {
     uint16_t steering;      /* 0x0000 full left, 0x8000 centre, 0xFFFF full right */
     uint16_t gas, brake;    /* 0 released .. 0xFFFF fully pressed */
+    int16_t pitch;          /* the stick forward (+) or back (-), 0 centre */
     bool test, service, coin, start, view, perspective;
     bool shift_up, shift_down;  /* sequential shifting (ignored with h_shifter) */
     bool h_shifter;         /* true: "gear" selects the gear directly */
@@ -42,6 +43,10 @@ void nc_chihiro_board_aim(unsigned player, const NcChihiroAim *aim);
 /* A host wheel's state. With axes true, its steering and pedals replace
  * the controller's; its buttons are always added to the controller's. */
 void nc_chihiro_board_wheel(bool axes, const NcChihiroInput *in);
+
+/* A gear (1-6) whose key is held, 0 none: the sequential gear goes to it
+ * and stays there after. */
+void nc_chihiro_board_gear_key(uint8_t gear);
 
 /* True if TEST was held within the last 3 seconds. The front end uses it
  * to reboot into the game's test menu instead of the game. */

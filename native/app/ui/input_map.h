@@ -93,6 +93,9 @@ typedef struct ImMap {
      * right) and how fast (mouse.sens, 1 = 100%), the game's over the global */
     int mouse_stick;
     float mouse_sens;
+    /* a Chihiro cabinet's gears 1-6 (chihiro.bind.gear1-6), none by default */
+    SDL_Keycode gear_key[6];
+    int gear_pad[6];
 } ImMap;
 void im_resolve(ImMap *m, const Config *global, const Config *game);
 
@@ -120,13 +123,15 @@ typedef enum {
     IM_CAB_CRAZY_TAXI = NC_CHIHIRO_CRAZY_TAXI,
     IM_CAB_MAHJONG = NC_CHIHIRO_MAHJONG,
     IM_CAB_HOTD3 = NC_CHIHIRO_HOTD3,
+    IM_CAB_OLLIE_KING = NC_CHIHIRO_OLLIE_KING,
 } ImCabinet;
 ImCabinet im_cabinet_of(const char *key_or_game_id);
 /* False for a control the cabinet doesn't have (OutRun 2 and Crazy Taxi:
  * no card reader, no intrude button). */
 bool im_cabinet_has(ImCabinet cabinet, int input);
 bool im_cabinet_has_wheel(ImCabinet cabinet);
-/* The control's name on that cabinet (Crazy Taxi: D, R and JUMP). */
+/* The control's name on that cabinet (Crazy Taxi: D, R and JUMP; Ollie
+ * King: the deck and its LEFT/RIGHT buttons). */
 enum UiStr im_cabinet_label(ImCabinet cabinet, int input);
 /* The control's default wheel button, 1-based, 0 none. */
 int im_cabinet_wheel_default(ImCabinet cabinet, int input);
@@ -167,12 +172,19 @@ typedef enum ImPedalDirection { IM_PEDAL_AUTO, IM_PEDAL_NORMAL, IM_PEDAL_REVERSE
 ImPedalDirection im_cabinet_pedal_direction(const char *value);
 uint16_t im_cabinet_pedal_value(int value, int rest, ImPedalDirection direction);
 
+/* The H shifter's gears on keys or pad inputs: IM_CAB_GEAR(1..6) in an
+ * input's place below. */
+#define IM_CAB_GEAR(gear) (2000 + (gear))
+#define IM_CAB_IS_GEAR(input) ((input) > 2000 && (input) <= 2006)
+
 void im_cabinet_binding_name(const Config *global, const Config *game, int input, char *out, size_t n);
 /* A keyboard key, a gamepad button or signed axis changes its own assignment.
  * With SDLK_UNKNOWN, -1 and 0 respectively, both assignments are cleared. */
 void im_cabinet_bind(Config *game, const Config *global, int input, SDL_Keycode key, int button, int signed_axis);
 void im_cabinet_reset(Config *game);
-void im_resolve_cabinet(ImMap *m, const Config *global, const Config *game);
+void im_resolve_cabinet(ImMap *m, const Config *global, const Config *game, ImCabinet cabinet);
+/* The gear whose key or pad input is held (keys: NULL for none), 0 none. */
+int im_cabinet_gear_held(const ImMap *m, const bool *keys, SDL_Gamepad *pad);
 /* A stick's position (x, y: -1..1, up positive) as the title gets it,
  * -1..1 on each axis: the dead zone, the shape and the range applied. */
 void im_stick(float x, float y, float deadzone, float antidz, float range, bool round, float *ox, float *oy);

@@ -258,14 +258,18 @@ ImCabinet im_cabinet_of(const char *key)
 
 /* OutRun 2's cabinet: steering, pedals, a two-way shift lever, START,
  * VIEW CHANGE, coin, TEST and SERVICE. Crazy Taxi's: the same with a D/R
- * lever and a JUMP button on it. */
+ * lever and a JUMP button on it. Ollie King's: a deck (swing, nose, tail),
+ * LEFT/RIGHT buttons, START, coin, TEST and SERVICE, no wheel. */
 bool im_cabinet_has_wheel(ImCabinet cabinet)
 {
-    return cabinet != IM_CAB_MAHJONG && cabinet != IM_CAB_HOTD3;
+    return cabinet != IM_CAB_MAHJONG && cabinet != IM_CAB_HOTD3 && cabinet != IM_CAB_OLLIE_KING;
 }
 
 bool im_cabinet_has(ImCabinet cabinet, int input)
 {
+    if (cabinet == IM_CAB_OLLIE_KING) {
+        return input != IM_CAB_ACCEL && input != IM_CAB_BRAKE && input != IM_CAB_CARD;
+    }
     if (!im_cabinet_has_wheel(cabinet)) {
         return input == IM_CAB_START || input == IM_CAB_COIN || input == IM_CAB_TEST || input == IM_CAB_SERVICE;
     }
@@ -279,6 +283,17 @@ enum UiStr im_cabinet_label(ImCabinet cabinet, int input)
         case IM_CAB_SHIFT_UP: return S_CH_DRIVE_GEAR;
         case IM_CAB_SHIFT_DOWN: return S_CH_REVERSE_GEAR;
         case IM_CAB_VIEW: return S_CH_JUMP;
+        default: break;
+        }
+    }
+    if (cabinet == IM_CAB_OLLIE_KING) {
+        switch (input) {
+        case IM_CAB_LEFT: return S_CH_BOARD_LEFT;
+        case IM_CAB_RIGHT: return S_CH_BOARD_RIGHT;
+        case IM_CAB_SHIFT_UP: return S_CH_BOARD_FRONT;
+        case IM_CAB_SHIFT_DOWN: return S_CH_BOARD_REAR;
+        case IM_CAB_VIEW: return S_CH_LEFT_BUTTON;
+        case IM_CAB_INTRUDE: return S_CH_RIGHT_BUTTON;
         default: break;
         }
     }
@@ -365,8 +380,21 @@ uint16_t im_cabinet_pedal_value(int value, int rest, ImPedalDirection direction)
     return (uint16_t)(travel <= 0 ? 0 : travel >= 1 ? UINT16_MAX : travel * UINT16_MAX);
 }
 
+static void gear_binding_key(int input, char *out, size_t n)
+{
+    snprintf(out, n, "chihiro.bind.gear%d", input - IM_CAB_GEAR(0));
+}
+
 static void cabinet_binding(const Config *global, const Config *game, int input, SDL_Keycode *key, int *pad)
 {
+    if (IM_CAB_IS_GEAR(input)) {
+        char name[32];
+        gear_binding_key(input, name, sizeof(name));
+        *key = SDLK_UNKNOWN;
+        *pad = 0;
+        parse_value(cfg_get(game, name), key, pad);
+        return;
+    }
     const ImCabinetControl *control = &im_cabinet_controls[input];
     const Config *legacy = cfg_bool(game, "map.custom", false) ? game : global;
     if (input == IM_CAB_CARD) {
@@ -406,6 +434,16 @@ void im_cabinet_bind(Config *game, const Config *global, int input, SDL_Keycode 
         current_key = SDLK_UNKNOWN;
         current_pad = 0;
     }
+    if (IM_CAB_IS_GEAR(input)) {
+        char name[32];
+        gear_binding_key(input, name, sizeof(name));
+        if (current_key || current_pad) {
+            store_value(game, name, current_key, current_pad);
+        } else {
+            cfg_unset(game, name);
+        }
+        return;
+    }
     store_value(game, im_cabinet_controls[input].binding, current_key, current_pad);
 }
 
@@ -435,6 +473,7 @@ void im_cabinet_path(ImCabinet cabinet, char *out, size_t n)
     static const char *const names[] = {
         [IM_CAB_MAXIMUM_TUNE] = "MAXIMUM_TUNE", [IM_CAB_OUTRUN] = "OUTRUN", [IM_CAB_CRAZY_TAXI] = "CRAZY_TAXI",
         [IM_CAB_MAHJONG] = "MAHJONG", [IM_CAB_HOTD3] = "HOTD3",
+        [IM_CAB_OLLIE_KING] = "OLLIE_KING",
     };
     const char *name = (unsigned)cabinet < SDL_arraysize(names) && names[cabinet] ? names[cabinet] : "OTHER";
     snprintf(out, n, "%sgames/CH-CAB-%s.ini", cfg_data_dir(), name);
@@ -483,7 +522,7 @@ void im_cabinet_migrate(void)
     files.n = 0;
     SDL_EnumerateDirectory(games, game_file, &files);
     static Config game;
-    for (int cab = IM_CAB_MAXIMUM_TUNE; cab <= IM_CAB_HOTD3; cab++) {
+    for (int cab = IM_CAB_MAXIMUM_TUNE; cab <= IM_CAB_OLLIE_KING; cab++) {
         char shared_path[1100];
         im_cabinet_path((ImCabinet)cab, shared_path, sizeof(shared_path));
         if (SDL_GetPathInfo(shared_path, NULL)) {
@@ -565,19 +604,30 @@ void im_cabinet_reset(Config *game)
     for (int i = 0; i < IM_CAB_INPUTS; i++) {
         cfg_unset(game, im_cabinet_controls[i].binding);
     }
+    for (int gear = 1; gear <= 6; gear++) {
+        char name[32];
+        gear_binding_key(IM_CAB_GEAR(gear), name, sizeof(name));
+        cfg_unset(game, name);
+    }
 }
 
-void im_resolve_cabinet(ImMap *m, const Config *global, const Config *game)
+void im_resolve_cabinet(ImMap *m, const Config *global, const Config *game, ImCabinet cabinet)
 {
     im_resolve(m, global, game);
     for (int i = 0; i < IM_CAB_INPUTS; i++) {
         const int slot = im_cabinet_controls[i].slot;
         cabinet_binding(global, game, i, &m->key[0][slot], &m->pad[0][slot]);
     }
-    /* Steering is a single horizontal axis. */
-    for (int slot = IM_LUP; slot <= IM_LDOWN; slot++) {
-        m->key[0][slot] = SDLK_UNKNOWN;
-        m->pad[0][slot] = 0;
+    for (int gear = 1; gear <= 6; gear++) {
+        cabinet_binding(global, game, IM_CAB_GEAR(gear), &m->gear_key[gear - 1], &m->gear_pad[gear - 1]);
+    }
+    /* Steering is a single horizontal axis; Ollie King's stick also tips
+     * the deck forward and back. */
+    if (cabinet != IM_CAB_OLLIE_KING) {
+        for (int slot = IM_LUP; slot <= IM_LDOWN; slot++) {
+            m->key[0][slot] = SDLK_UNKNOWN;
+            m->pad[0][slot] = 0;
+        }
     }
     const Config *invert = cfg_get(game, "chihiro.steer.invert") ? game : global;
     m->linvert = cfg_bool(invert, "chihiro.steer.invert", (m->linvert & 1) != 0) ? 1 : 0;
@@ -972,6 +1022,23 @@ static bool mouse_stick(const ImMap *m, float *ox, float *oy)
     }
     im_stick(x, y, 0, m->stick_antidz, m->stick_range, m->stick_round, ox, oy);
     return true;
+}
+
+int im_cabinet_gear_held(const ImMap *m, const bool *keys, SDL_Gamepad *pad)
+{
+    for (int gear = 1; gear <= 6; gear++) {
+        const SDL_Keycode k = m->gear_key[gear - 1];
+        bool held = false;
+        if (k & IM_KEY_MOUSE) {
+            held = keys && (g_mouse.buttons & SDL_BUTTON_MASK(k & 7u));
+        } else if (keys && k) {
+            held = keys[SDL_GetScancodeFromKey(k, NULL)];
+        }
+        if (held || pad_value(pad, m->gear_pad[gear - 1]) >= 0.5f) {
+            return gear;
+        }
+    }
+    return 0;
 }
 
 void im_read(const ImMap *m, int p, const bool *keys, SDL_Gamepad *pad, ImPad *out)

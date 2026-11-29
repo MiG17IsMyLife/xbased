@@ -30,6 +30,18 @@
  *   analog 0, 1, 2    steering, gas, brake; the game uses the top 8 bits
  *                     and its I/O RANGE SETTING learns the range
  *   coin slot 0       counts coins
+ *
+ * Ollie King (its test menu's INPUT TEST, OllieKing.xbe at 0x0006e770, and
+ * its input object's update at 0x0001ecf0; the cabinet is a skateboard
+ * deck that swings left and right and tips forward and back):
+ *   system switches   0x80 TEST
+ *   player 1 byte 0   0x80 START, 0x40 SERVICE, 0x20 BOARD FRONT,
+ *                     0x10 BOARD REAR, 0x02 LEFT, 0x01 RIGHT (the two
+ *                     select buttons)
+ *   analog 1          BOARD SWING, higher is left; the game uses the top
+ *                     8 bits and its BOARD CALIBRATION learns centre, left
+ *                     and right (default 0x8000, 0x9000, 0x7000)
+ *   coin slot 0       counts coins
  */
 #include "native/dev/chihiro/cabinet_input.h"
 #include "native/dev/chihiro/board.h"
@@ -88,6 +100,13 @@ void nc_chihiro_board_wheel(bool axes, const NcChihiroInput *in)
     g_wheel = axes;
     g_wheel_in = *in;
     pthread_mutex_unlock(&g_input_lock);
+}
+
+static uint8_t g_gear_key;
+
+void nc_chihiro_board_gear_key(uint8_t gear)
+{
+    __atomic_store_n(&g_gear_key, gear <= 6 ? gear : 0, __ATOMIC_RELEASE);
 }
 
 void nc_chihiro_board_aim(unsigned player, const NcChihiroAim *aim)
@@ -177,6 +196,20 @@ bool chihiro_input_poll(NcJvs *j)
     if (g_cabinet == NC_CHIHIRO_MAHJONG) {
         return false;                 /* the panel uses the SC's serial port */
     }
+    if (g_cabinet == NC_CHIHIRO_OLLIE_KING) {
+        /* The nose or tail goes down on shift up/down, or with the stick
+         * pushed more than halfway forward or back. */
+        const bool front = in->shift_up || in->pitch > 0x4000;
+        const bool rear = in->shift_down || in->pitch < -0x4000;
+        j->player_switches[0][0] |= (front ? 0x20 : 0) | (rear ? 0x10 : 0) | (in->view ? 0x02 : 0) |
+                                    (in->perspective ? 0x01 : 0);
+        j->player_switches[0][1] = 0;
+        /* Full swing lands on the game's default calibration (centre
+         * 0x8000, LEFT 0x9000, RIGHT 0x7000). Channel 0 is unused. */
+        j->analog[0] = 0x8000;
+        j->analog[1] = (uint16_t)(0x8000 - ((int)in->steering - 0x8000) / 8);
+        return false;
+    }
 
     /* Sequential shifting: each press of shift up/down moves one gear.
      * The buttons' previous state finds the moment they go down. */
@@ -190,6 +223,10 @@ bool chihiro_input_poll(NcJvs *j)
     }
     up_before = in->shift_up;
     down_before = in->shift_down;
+    const uint8_t gear_key = __atomic_load_n(&g_gear_key, __ATOMIC_ACQUIRE);
+    if (!in->h_shifter && gear_key) {
+        gear = gear_key;
+    }
 
     j->analog[0] = in->steering;
     uint16_t held;

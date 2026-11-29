@@ -1910,6 +1910,20 @@ static void cabinet_controls(void)
             im_cabinet_bind(&D.game, &D.global, input, SDLK_UNKNOWN, -1, 0);
         }
     }
+    for (int gear = 1; im_cabinet_has_gears(cabinet) && gear <= 6; gear++) {
+        char label[48], value[96];
+        snprintf(label, sizeof(label), T(S_CH_GEAR), gear);
+        im_cabinet_binding_name(&D.global, &D.game, IM_CAB_GEAR(gear), value, sizeof(value));
+        if (list_row(&l, label, value, NULL)) {
+            D.remap_target = IM_CAB_GEAR(gear);
+            D.remap_since = ui_time();
+            dash_push(SCR_REMAP);
+        }
+        binding |= list_selected(&l);
+        if (list_selected(&l) && D.in.x) {
+            im_cabinet_bind(&D.game, &D.global, IM_CAB_GEAR(gear), SDLK_UNKNOWN, -1, 0);
+        }
+    }
     if (im_cabinet_has_wheel(cabinet) && list_row(&l, T(S_CH_TUNING), NULL, NULL)) {
         dash_push(SCR_CABINET_TUNING);
     }
@@ -2345,9 +2359,13 @@ void scr_remap(void)
     const float W = ui_w(), H = ui_h();
     Config *c = D.editing_game ? &D.game : &D.global;
     const bool wheel = g_wheel_capture.option[0] != 0;
-    const bool hotkey = D.remap_target >= 1000;
+    const bool gear = IM_CAB_IS_GEAR(D.remap_target);
+    const bool hotkey = D.remap_target >= 1000 && !gear;
     const bool cabinet = D.editing_game && cur_chihiro() && !hotkey;
+    char gear_label[48];
+    snprintf(gear_label, sizeof(gear_label), T(S_CH_GEAR), D.remap_target - IM_CAB_GEAR(0));
     const char *what = wheel     ? g_wheel_capture.label
+                       : gear    ? gear_label
                        : hotkey  ? T(im_hotkey_label(D.remap_target - 1000))
                        : cabinet ? T(im_cabinet_label(im_cabinet_of(D.cur->g.key), D.remap_target))
                                  : im_input_label(D.remap_target);

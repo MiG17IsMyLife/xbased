@@ -6,6 +6,7 @@
 #include "native/app/ui/dash.h"
 #include "native/app/ui/console_cfg.h"
 #include "native/app/ui/dash_int.h"
+#include "native/app/soundtracks.h"
 #include "native/app/ui/input_map.h"
 #include "native/app/ui/pointer.h"
 #include "native/app/ui/shortcut.h"
@@ -1781,6 +1782,51 @@ static void go_spawn(void)
     g_hide_at = ui_time() + 8.0;
 }
 
+/* The hard disk's folder: the setting's, else hdd beside the settings */
+static void hdd_dir(char *out, size_t n)
+{
+    const char *hdd = cfg_get(&D.global, "hdd");
+    if (hdd && hdd[0]) {
+        snprintf(out, n, "%s", hdd);
+    } else {
+        snprintf(out, n, "%shdd", cfg_data_dir());
+    }
+}
+
+void dash_soundtracks_sync(void)
+{
+    char hdd[1200];
+    hdd_dir(hdd, sizeof(hdd));
+    st_sync_start(hdd, cfg_get(&D.global, "soundtracks"));
+}
+
+/* The soundtracks' sync as it goes: its count while it converts, then what
+ * it made (only when it made or missed something: not at every start) */
+static void soundtracks_notice(void)
+{
+    static unsigned seen_gen;
+    static double next;
+    StStatus st;
+    st_status(&st);
+    char msg[256];
+    if (st.running && st.converted + st.failed > 0 && st.done < st.total && ui_time() >= next) {
+        snprintf(msg, sizeof(msg), T(S_ST_PREPARING), st.done, st.total);
+        dash_toast(msg);
+        next = ui_time() + 2.0;
+    }
+    if (st.gen != seen_gen) {
+        seen_gen = st.gen;
+        if (st.converted || st.failed) {
+            int n = snprintf(msg, sizeof(msg), T(S_ST_READY), st.done - st.failed, st.soundtracks);
+            if (st.failed && n > 0 && n < (int)sizeof(msg)) {
+                snprintf(msg + n, sizeof(msg) - (size_t)n, ". ");
+                snprintf(msg + n + 2, sizeof(msg) - (size_t)n - 2, T(S_ST_FAILED), st.failed);
+            }
+            dash_toast(msg);
+        }
+    }
+}
+
 /* The Xbox dashboard (its Xbox Live account pages, Insignia's sign-up) from
  * the hard disk's C: drive, the tray empty: win_main's "none dash". */
 bool dash_xbox_dashboard_installed(void)
@@ -2982,6 +3028,7 @@ int dash_run(SDL_Window *win, const char *exe)
     }
     i18n_set(cfg_get(&D.global, "ui.lang"));
     cc_sync(&D.global);     /* the EEPROM changed by hand or by a title meanwhile */
+    dash_soundtracks_sync();    /* songs added to the soundtracks' folder meanwhile */
     upd_cleanup();
     if (cfg_bool(&D.global, "update.check", true)) {
         upd_check_start(XBASED_VERSION);
@@ -3113,6 +3160,7 @@ int dash_run(SDL_Window *win, const char *exe)
         case SCR_COVER: scr_cover(); break;
         default: break;
         }
+        soundtracks_notice();
         ui_layer_end();
         /* a screen pushed: the old one swings away to the left, the new one
          * in from the right (popped: the other way), in perspective */

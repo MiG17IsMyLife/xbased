@@ -174,11 +174,17 @@ bool nc_ram_state_load(NcRd *r, unsigned v)
 
 /* ------------------------------------------------------------------- VM */
 
+/* the GPU window's length: RAM, twice on a 64 MiB console (vm.c) */
+static uint64_t gpu_span(const NcVm *vm)
+{
+    return vm->ram_size < NC_GPU_APERTURE ? 2ull * vm->ram_size : vm->ram_size;
+}
+
 /* (the hidden memory's view too, vm.c nc_vm_shadow_open) */
 static bool in_window(const NcVm *vm, uint32_t va)
 {
     return (va >= NC_CONTIG_WINDOW && va - NC_CONTIG_WINDOW < vm->ram_size) ||
-           (va >= NC_GPU_WINDOW && va - NC_GPU_WINDOW < vm->ram_size) ||
+           (va >= NC_GPU_WINDOW && va - NC_GPU_WINDOW < gpu_span(vm)) ||
            (vm->shadow_size && va - (NC_CONTIG_WINDOW + vm->shadow_base) < vm->shadow_size);
 }
 
@@ -189,7 +195,7 @@ static bool over_window(const NcVm *vm, uint32_t va, uint64_t len)
 {
     const uint64_t end = (uint64_t)va + len, sw = (uint64_t)NC_CONTIG_WINDOW + vm->shadow_base;
     return (va < (uint64_t)NC_CONTIG_WINDOW + vm->ram_size && end > NC_CONTIG_WINDOW) ||
-           (va < (uint64_t)NC_GPU_WINDOW + vm->ram_size && end > NC_GPU_WINDOW) ||
+           (va < (uint64_t)NC_GPU_WINDOW + gpu_span(vm) && end > NC_GPU_WINDOW) ||
            (vm->shadow_size && va < sw + vm->shadow_size && end > sw);
 }
 

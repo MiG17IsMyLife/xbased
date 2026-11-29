@@ -246,6 +246,8 @@ bool nc_core_boot(NcCore *c, int disc_fd)
                            c->xbe.info.sizeof_image);
     if (have_page) {
         nc_kernel_launch_page_restore(&c->kernel, page);
+    } else if (!g_relaunch && !g_loadstate[0]) {
+        nc_kernel_disc_boot_page(&c->kernel);
     }
     nc_kernel_title_fixups(&c->kernel, &c->xbe.info);
     {

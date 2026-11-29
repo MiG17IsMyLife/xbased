@@ -406,6 +406,18 @@ static void cache_rows(List *l)
     }
 }
 
+/* the soundtracks' folder picked (dash_browse_folder) */
+static void SDLCALL soundtracks_chosen(void *ud, const char *const *list, int filter)
+{
+    (void)ud;
+    (void)filter;
+    if (list && list[0] && list[0][0]) {
+        cfg_set(&D.global, "soundtracks", list[0]);
+        cfg_save(&D.global);
+        dash_soundtracks_sync();
+    }
+}
+
 void scr_settings(void)
 {
     const float W = ui_w(), H = ui_h();
@@ -447,6 +459,24 @@ void scr_settings(void)
         opt_int(&l, S_VOLUME, "volume", 0, 100, 5, 100, "%");
         opt_bool(&l, S_HRTF, "hrtf", true, false);
         opt_bool(&l, S_MUTE_BG, "mutebg", true, false);
+        {
+            /* the custom soundtracks (#366): a folder of the user's songs
+             * made into the console's (native/app/soundtracks.c); X off */
+            const char *sd = cfg_get(&D.global, "soundtracks");
+            const bool on = sd && sd[0];
+            if (list_row(&l, T(S_SOUNDTRACKS), on ? sd : T(S_OFF), NULL)) {
+                dash_browse_folder(T(S_SOUNDTRACKS), soundtracks_chosen, NULL);
+            }
+            if (list_selected(&l)) {
+                dash_help(T(S_H_SOUNDTRACKS), HELP_NOW);
+                removable = on;
+                if (on && D.in.x) {
+                    cfg_set(&D.global, "soundtracks", "");
+                    cfg_save(&D.global);
+                    dash_soundtracks_sync();
+                }
+            }
+        }
         break;      /* the interface's sounds: on Interface (#400: they were on both) */
     }
     case 2: {

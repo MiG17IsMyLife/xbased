@@ -76,8 +76,96 @@ static bool section_mapped(const NcVm *vm, uint32_t va, uint32_t len)
     return true;
 }
 
+/* Ultra Bust-A-Move (Europe, 4D4A000C) boots with two publisher logos (the
+ * state at 0x506a0, 412 frames, 8.2 s at 50 Hz) while a thread loads its
+ * music (the DLS bank and twelve segments). The logos' end opens the
+ * "Now loading" screen (0x50550) with its done flag cleared; the boot state
+ * (0x4f870) sets that flag once the thread has ended, then starts the logo
+ * sequence and the title. The code is written for the console's order, the
+ * load outlasting the logos. Here (and in xemu) the load ends at 5.8 s: the
+ * flag was set first, the logos' end cleared it, nothing set it again, and
+ * the title ran hidden under Now loading for minutes (#225). The boot state's
+ * "thread ended" check (call 0x26220) goes to a stub that says not yet until
+ * the logos have faded out (their phase 5 past -6), so the boot keeps the
+ * console's order: logos, the loading screen while the load runs (none when
+ * it is done), then the sequence. A slower load runs as it did. Only this
+ * build's bytes; debug.xbased.ubamboot=0 leaves it as it is. */
+#define UBAM_TITLE   0x4D4A000Cu
+#define UBAM_BOOT    0x4f870u   /* the boot state */
+#define UBAM_CHECK   0x4f879u   /* its call 0x26220 (the load thread's exit code) */
+#define UBAM_DONE    0x26220u
+#define UBAM_LOGOS   0x5077eu   /* the logos' phase 5 */
+#define UBAM_STUB    26
+
+static void put_rel(uint8_t *b, unsigned *n, uint8_t op, uint32_t from, uint32_t to);
+
+static const uint8_t k_ubam_boot[] = {
+    0xa1, 0x68, 0x04, 0x29, 0x00, 0x85, 0xc0, 0x75, 0x18, 0xe8, 0xa2, 0x69, 0xfd, 0xff, 0x83, 0xf8,
+    0x01, 0x75, 0x0b, 0xa3, 0xdc, 0x6a, 0x2b, 0x00, 0xff, 0x05, 0x68, 0x04, 0x29, 0x00, 0x33, 0xc0,
+    0xc3, 0x40, 0x83, 0xf8, 0x0a, 0xa3, 0x68, 0x04, 0x29, 0x00, 0x7e, 0xf2, 0xe8, 0x1f, 0x30, 0xfe,
+    0xff, 0xb8, 0x01, 0x00, 0x00, 0x00, 0xc3};
+static const uint8_t k_ubam_logos[] = {
+    0x83, 0xf8, 0x05, 0x0f, 0x85, 0x4c, 0xff, 0xff, 0xff, 0xa1, 0x80, 0x6b, 0x2b, 0x00, 0x83, 0xe8,
+    0x06, 0x83, 0xf8, 0xfa, 0xa3, 0x80, 0x6b, 0x2b, 0x00, 0x0f, 0x8d, 0x36, 0xff, 0xff, 0xff, 0x68,
+    0x90, 0xf9, 0x04, 0x00, 0xb9, 0xc0, 0x9a, 0x28, 0x00, 0xe8, 0xd4, 0x65, 0x00, 0x00, 0xe8, 0x9f,
+    0xfd, 0xff, 0xff, 0xb8, 0x01, 0x00, 0x00, 0x00, 0xc3};
+
+/*   cmp dword [phase], 5 ; jne no ; cmp dword [fade], -6 ; jge no ; jmp 0x26220
+ *   no: xor eax, eax ; ret */
+static void ubam_stub_bytes(uint32_t stub, uint8_t b[UBAM_STUB])
+{
+    static const uint8_t head[] = {0x83, 0x3d, 0x78, 0x6b, 0x2b, 0x00, 0x05, 0x75, 0x0e,
+                                   0x83, 0x3d, 0x80, 0x6b, 0x2b, 0x00, 0xfa, 0x7d, 0x05};
+    unsigned n = sizeof(head);
+    memcpy(b, head, n);
+    put_rel(b, &n, 0xE9, stub, UBAM_DONE);
+    b[n++] = 0x31, b[n++] = 0xc0;
+    b[n++] = 0xc3;
+}
+
+static bool ubam_matches(NcKernel *k, uint32_t va, const uint8_t *bytes, size_t n)
+{
+    return section_mapped(k->vm, va, (uint32_t)n) && !memcmp(nc_vm_host(k->vm, va), bytes, n);
+}
+
+/* true: the site patched now (code there may need translating again) */
+static bool ubam_boot_fixup(NcKernel *k)
+{
+    if (k->title_id != UBAM_TITLE) {
+        return false;
+    }
+    char v[NC_PROP_VALUE_MAX] = "";
+    hle_prop_get("debug.xbased.ubamboot", v);
+    if (!strcmp(v, "0") || !ubam_matches(k, UBAM_LOGOS, k_ubam_logos, sizeof(k_ubam_logos))) {
+        return false;
+    }
+    if (!ubam_matches(k, UBAM_BOOT, k_ubam_boot, sizeof(k_ubam_boot))) {
+        /* patched already (a savestate of a run that did it): its stub stays */
+        const uint8_t *site = nc_vm_host(k->vm, UBAM_CHECK);
+        if (site[0] != 0xE8) {
+            nc_log("xbased-native", "fixups: Ultra Bust-A-Move's boot state isn't this build's: left as it is");
+        }
+        return false;
+    }
+    const uint32_t stub = nc_kernel_code_alloc(k, UBAM_STUB);
+    if (!stub) {
+        return false;
+    }
+    uint8_t b[UBAM_STUB];
+    ubam_stub_bytes(stub, b);
+    memcpy(nc_vm_host(k->vm, stub), b, UBAM_STUB);
+    uint8_t *site = nc_vm_host(k->vm, UBAM_CHECK);
+    const uint32_t rel = stub - (UBAM_CHECK + 5);
+    site[0] = 0xE8;
+    memcpy(site + 1, &rel, 4);
+    nc_log("xbased-native", "fixups: Ultra Bust-A-Move's boot waits for its logos before its load counts as "
+           "done (stub %08x)", stub);
+    return true;
+}
+
 void nc_kernel_title_fixups(NcKernel *k, const HleXbeInfo *xbe)
 {
+    ubam_boot_fixup(k);
     for (unsigned i = 0; i < xbe->nsections; i++) {
         const HleXbeSection *s = &xbe->sections[i];
         if (s->vsize && section_mapped(k->vm, s->va, s->vsize)) {
@@ -348,6 +436,9 @@ void nc_kernel_loaded_fixups(NcKernel *k)
         if (section_fixups(k, va, vsize, nm) && k->cpu) {
             nc_cpu_invalidate(k->cpu, va, vsize);
         }
+    }
+    if (ubam_boot_fixup(k) && k->cpu) {
+        nc_cpu_invalidate(k->cpu, UBAM_CHECK, 5);
     }
 }
 

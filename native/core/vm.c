@@ -144,8 +144,12 @@ bool nc_vm_init(NcVm *vm, uint32_t ram_size)
 
     /* The contiguous window: VA 0x80000000 + pa for all of RAM. And the
      * NV2A's BAR1 aperture at 0xF0000000, another view of RAM, where D3D's
-     * tiled locks point (D3DLOCK_TILED). */
-    if (!nc_vm_map(vm, NC_CONTIG_WINDOW, 0, ram_size) || !nc_vm_map(vm, NC_GPU_WINDOW, 0, ram_size)) {
+     * tiled locks point (D3DLOCK_TILED). The aperture is 128 MiB: on a
+     * 64 MiB console its upper half is the same RAM again. Hydro Thunder
+     * (Midway Arcade Treasures 3) samples its locked back buffer well past
+     * the lock, into it, and faulted there on its first frame. */
+    if (!nc_vm_map(vm, NC_CONTIG_WINDOW, 0, ram_size) || !nc_vm_map(vm, NC_GPU_WINDOW, 0, ram_size) ||
+        (ram_size < NC_GPU_APERTURE && !nc_vm_map(vm, NC_GPU_WINDOW + ram_size, 0, ram_size))) {
         return false;
     }
     vm->ram = vm->base + NC_CONTIG_WINDOW;
@@ -179,7 +183,7 @@ bool nc_vm_map(NcVm *vm, uint32_t va, uint32_t pa, uint32_t len)
     }
 #endif
     /* the views of RAM (contiguous, GPU) and of the hidden memory (contiguous) */
-    const bool window = va == NC_CONTIG_WINDOW || va == NC_GPU_WINDOW ||
+    const bool window = va == NC_CONTIG_WINDOW || va == NC_GPU_WINDOW || va == NC_GPU_WINDOW + vm->ram_size ||
                         (vm->shadow_size && va == NC_CONTIG_WINDOW + vm->shadow_base);
     for (uint32_t off = 0; off < len; off += NC_PAGE) {
         const uint32_t page = (pa + off) / NC_PAGE;
@@ -236,6 +240,9 @@ static void prot_views(NcVm *vm, uint32_t page, uint32_t n, int prot)
     guest_protect(vm, NC_CONTIG_WINDOW + page * NC_PAGE, (size_t)n * NC_PAGE, prot);
     if (page < vm->ram_size / NC_PAGE) {    /* (the hidden memory has no GPU view) */
         guest_protect(vm, NC_GPU_WINDOW + page * NC_PAGE, (size_t)n * NC_PAGE, prot);
+        if (vm->ram_size < NC_GPU_APERTURE) {   /* and the aperture's second view of it */
+            guest_protect(vm, NC_GPU_WINDOW + vm->ram_size + page * NC_PAGE, (size_t)n * NC_PAGE, prot);
+        }
     }
     uint32_t run_va = 0, run_n = 0;
     for (uint32_t i = 0; i <= n; i++) {

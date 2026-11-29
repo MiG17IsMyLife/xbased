@@ -207,6 +207,9 @@ void dash_cover_from_file(void);
  * "png;jpg", NULL any) and hands it to cb as a file dialog would. */
 void dash_browse_games(void);
 void dash_browse_file(const char *title, const char *exts, SDL_DialogFileCallback cb, void *ud);
+void dash_browse_folder(const char *title, SDL_DialogFileCallback cb, void *ud);
+/* the custom soundtracks made again from the folder set (soundtracks.c), on their thread */
+void dash_soundtracks_sync(void);
 void scr_browse(void);
 /* a game file started without adding it to the library: one chosen, or
  * dropped on the window; dash_take_folder starts it from the UI's thread */

@@ -19,6 +19,7 @@ extern "C" {
 #define NC_RAM_RETAIL    (64u << 20)
 #define NC_CONTIG_WINDOW 0x80000000u
 #define NC_GPU_WINDOW    0xF0000000u /* NV2A BAR1: another view of RAM */
+#define NC_GPU_APERTURE  (128u << 20) /* its size: 64 MiB of RAM shows twice */
 
 typedef struct NcVm {
     uint8_t *base;         /* host address of guest VA 0 */

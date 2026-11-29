@@ -55,6 +55,7 @@ typedef struct Listing {
 
 static struct {
     bool games;                     /* adding to the library (else one file picked) */
+    bool pick_dir;                  /* a folder picked (X: the one open), not a file */
     char title[160];
     char exts[96];                  /* ";iso;chd;" (lower case), "" any */
     SDL_DialogFileCallback cb;
@@ -570,8 +571,8 @@ static void sys_pick(void)
     }
     SDL_Window *w = SDL_GetKeyboardFocus();
     const char *start_at = B.cwd[0] ? B.cwd : NULL;
-    if (B.games) {
-        /* a folder: the library's (or a game's own, extracted) */
+    if (B.games || B.pick_dir) {
+        /* a folder: the library's (or a game's own, extracted), or the one asked for */
         SDL_ShowOpenFolderDialog(sys_done, NULL, w, start_at, false);
     } else {
         static char pattern[96];
@@ -593,6 +594,7 @@ static bool has_default_xbe(const char *dir)
 }
 
 static void choose_file(const char *path);
+static void choose_dir(const char *path);
 static void open_dir(const char *path, const char *reselect);
 
 /* what the system's picker chose, on the screen's frame */
@@ -611,7 +613,9 @@ static void sys_poll(void)
         return;
     }
     tidy(p);
-    if (!B.games) {
+    if (B.pick_dir) {
+        choose_dir(p);
+    } else if (!B.games) {
         choose_file(p);
     } else if (has_default_xbe(p)) {
         add_file(p);        /* an extracted game: the folder is the disc */
@@ -813,6 +817,7 @@ static void start(const char *title, const char *exts, bool games, SDL_DialogFil
         }
     }
     B.games = games;
+    B.pick_dir = false;
     B.cb = cb;
     B.ud = ud;
     B.all = false;
@@ -837,6 +842,13 @@ void dash_browse_games(void)
 void dash_browse_file(const char *title, const char *exts, SDL_DialogFileCallback cb, void *ud)
 {
     start(title, exts, false, cb, ud);
+}
+
+/* A folder picked: X takes the one open (the custom soundtracks' songs) */
+void dash_browse_folder(const char *title, SDL_DialogFileCallback cb, void *ud)
+{
+    start(title, "", false, cb, ud);
+    B.pick_dir = true;
 }
 
 /* ------------------------------------------------------------ drawing */
@@ -988,6 +1000,17 @@ static void go_up(void)
     open_dir(up, up[0] ? from : NULL);
 }
 
+static void choose_dir(const char *path)
+{
+    SDL_DialogFileCallback cb = B.cb;
+    void *ud = B.ud;
+    dash_pop();
+    if (cb) {
+        const char *list[2] = {path, NULL};
+        cb(ud, list, 0);
+    }
+}
+
 static void choose_file(const char *path)
 {
     if (B.games) {
@@ -1021,8 +1044,9 @@ void scr_browse(void)
     const float prow = 58, frow = 54;
 
     /* the bar over the folder: its name, and adding it */
-    const bool can_add_dir = B.games && B.cwd[0];
-    const bool dir_in = can_add_dir && in_library(B.cwd, true);
+    const bool can_add_dir = (B.games || B.pick_dir) && B.cwd[0];
+    const bool dir_in = B.games && can_add_dir && in_library(B.cwd, true);
+    const char *add_this = B.pick_dir ? T(S_BR_USE_THIS) : T(S_BR_ADD_THIS);
     float bx = 0, bw = 0;
     {
         const char *name = B.cwd[0] ? base_name(B.cwd) : T(S_BR_PLACES);
@@ -1030,7 +1054,7 @@ void scr_browse(void)
         if (dir_in) {
             ui_text(fx + fw, 140, T(S_BR_IN_LIBRARY), 22, UI_FONT_REGULAR, UI_GREEN, UI_ALIGN_RIGHT);
         } else if (can_add_dir) {
-            const char *t = T(S_BR_ADD_THIS);
+            const char *t = add_this;
             bw = ui_text_width(t, 22, UI_FONT_BOLD) + 74;
             bx = fx + fw - bw;
             const bool over = in.mx >= bx && in.mx < bx + bw && in.my >= 128 && in.my < 172;
@@ -1215,6 +1239,10 @@ void scr_browse(void)
         B.focus = 1;
     }
     if (in.x && can_add_dir && !B.loading) {
+        if (B.pick_dir) {
+            choose_dir(B.cwd);
+            return;
+        }
         add_folder(B.cwd);
     }
     if (in.y && B.exts[0]) {
@@ -1238,6 +1266,6 @@ void scr_browse(void)
     } else {
         a = T(S_BR_OPEN);
     }
-    draw_hints(a, T(S_BACK), can_add_dir && !dir_in ? T(S_BR_ADD_THIS) : NULL,
+    draw_hints(a, T(S_BACK), can_add_dir && !dir_in ? add_this : NULL,
                B.exts[0] ? (B.all ? T(S_BR_FEWER_FILES) : T(S_BR_ALL_FILES)) : NULL);
 }

@@ -1,5 +1,35 @@
 # xbased changelog
 
+## 1.2.20 (2026-11)
+
+### New
+- Custom soundtracks, for the games that let you pick your own music while
+  you play (#366). Settings › Audio › Custom soundtracks takes a folder of
+  your music: each folder in it is a soundtrack, with its songs inside (MP3,
+  WAV, FLAC, AAC or WMA). They're converted once to the console's format and
+  put on its hard disk the way the dashboard rips a CD, so Burnout 3, Forza
+  and the rest list them as on a console. Windows converts them with its own
+  codecs, Linux with ffmpeg (it has to be installed). X turns them off.
+
+### Fixes
+- 50 Cent: Bulletproof showed every save as damaged (#434, #59). It looks
+  its save data up with a name mask that the emulator's directory listing
+  didn't match.
+- Midway Arcade Treasures 3 stopped at its Loading screen (#476). Booted from
+  the disc it now gets the launch data the console's dashboard gives it, and
+  Hydro Thunder no longer crashes on its first frame.
+- Kung Fu Chaos: the fights were squeezed into the top half of the screen
+  (#331). The game draws them at half height and the console's video mode
+  shows that half on the whole screen.
+- Ultra Bust-A-Move stayed on Now loading for minutes (#225). Its first load
+  ended before its publisher logos did, earlier than on a console, and the
+  loading screen opened after the load was already done. The load now counts
+  as done once the logos are over, the console's order.
+- Crash Tag Team Racing was cropped and zoomed in with widescreen on (#448).
+  Its own 16:9 mode cuts off the top and the bottom of the picture, the
+  menus' button prompts too, so it now gets the console's widescreen
+  setting off and shows its whole 4:3 picture.
+
 ## 1.2.19 (2026-11)
 
 ### New

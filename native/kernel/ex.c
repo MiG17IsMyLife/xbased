@@ -442,6 +442,17 @@ static bool title_pal50(uint32_t title_id)
     return title_id == 0x4D530004u;     /* Halo: Combat Evolved */
 }
 
+/* Titles whose own 16:9 mode shows less than their 4:3 one: the console's
+ * widescreen setting is off for them, and they draw their whole picture.
+ * Crash Tag Team Racing, told widescreen, draws everything 4/3 taller in
+ * the same 640 x 480 (the width kept): a sixth of the picture went off the
+ * top and the bottom, the menus' A and B prompts cut in half, the race
+ * zoomed in, nothing gained at the sides (#448). */
+static bool title_no_widescreen(uint32_t title_id)
+{
+    return title_id == 0x56550041u;     /* Crash Tag Team Racing */
+}
+
 static uint8_t *eeprom(NcKernel *k)
 {
     if (!g_eeprom_ready) {
@@ -503,6 +514,11 @@ static uint8_t *eeprom(NcKernel *k)
                 nc_log("xbased-native", "ex: PAL-60 off for %08x: it stays at 50 Hz and paces itself by the flag",
                        k->title_id);
             }
+        }
+        if (title_no_widescreen(k->title_id) && (nc_rd32(g_eeprom + 0x94) & NC_VIDEO_WIDESCREEN)) {
+            nc_wr32(g_eeprom + 0x94, nc_rd32(g_eeprom + 0x94) & ~NC_VIDEO_WIDESCREEN);
+            nc_log("xbased-native", "ex: widescreen off for %08x: its own 16:9 shows less of its picture",
+                   k->title_id);
         }
         if (g_language) {
             nc_wr32(g_eeprom + 0x90, (uint32_t)g_language);
@@ -1097,6 +1113,38 @@ static bool dashboard_page(uint8_t *page, char *xbe, size_t n)
     snprintf((char *)page + LAUNCH_PATH_OFF, LAUNCH_PATH_LEN, "%s", "\\Device\\Harddisk0\\Partition2;xboxdash.xbe");
     snprintf(xbe, n, "%s", NC_DASHBOARD_PATH);
     return true;
+}
+
+/* Titles that read XGetLaunchInfo's launch type though the call didn't set
+ * it: with no launch data (a boot from the disc) it fails with
+ * ERROR_NOT_FOUND and leaves the variable as it was, so they go by whatever
+ * the stack held there. On the console that's what the kernel's own calls
+ * left; here the kernel doesn't run on the title's stack and it's a 0,
+ * LDT_TITLE. Midway Arcade Treasures 3 then takes the boot for its return
+ * from one of its games, reads Z:\mat3savesoft.dat (not there on a first
+ * boot) and copies from a null pointer: an unhandled access violation on its
+ * Loading screen (#476; xemu, on the console's kernel, hangs there now and
+ * then). For them a boot from the disc gets the dashboard's page
+ * (LDT_FROM_DASHBOARD, context 0), which they take as the plain boot it is. */
+#define LDT_FROM_DASHBOARD 2
+
+static bool title_disc_boot_page(uint32_t title_id)
+{
+    return title_id == 0x4D57002Du;     /* Midway Arcade Treasures 3 */
+}
+
+void nc_kernel_disc_boot_page(NcKernel *k)
+{
+    if (!title_disc_boot_page(k->title_id)) {
+        return;
+    }
+    static uint8_t page[NC_LAUNCH_PAGE];
+    memset(page, 0, sizeof(page));
+    nc_wr32(page, LDT_FROM_DASHBOARD);
+    nc_wr32(page + 4, k->title_id);
+    nc_kernel_launch_page_restore(k, page);
+    nc_log("xbased-native", "launch: the dashboard's launch data for title %08x (it reads the type unset)",
+           k->title_id);
 }
 
 void nc_kernel_launch_page_restore(NcKernel *k, const uint8_t page[NC_LAUNCH_PAGE])

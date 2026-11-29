@@ -529,6 +529,8 @@ bool nc_kernel_launch_xbe(const uint8_t page[NC_LAUNCH_PAGE], char *out, size_t 
 /* After title_loaded on a relaunch: a contiguous page with page's contents
  * becomes LaunchDataPage. */
 void nc_kernel_launch_page_restore(NcKernel *k, const uint8_t page[NC_LAUNCH_PAGE]);
+/* a boot from the disc: the launch data page the titles that need one get (ex.c) */
+void nc_kernel_disc_boot_page(NcKernel *k);
 uint32_t nc_mm_contig_alloc(NcKernel *k, uint32_t size);
 
 /* ke.c: time, dispatcher objects and waits. */

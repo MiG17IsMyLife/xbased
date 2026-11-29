@@ -274,6 +274,19 @@ static bool wildcard(const char *pat, const char *s)
             }
         }
     }
+    /* A dot followed only by stars also matches the end of a name without
+     * one, as on the console: 50 Cent: Bulletproof finds its save data
+     * (~P49E71C1B, no extension) with "~*.*", and a plain glob showed every
+     * save as damaged. */
+    if (*pat == '.' && !*s) {
+        const char *q = pat + 1;
+        while (*q == '*') {
+            q++;
+        }
+        if (!*q) {
+            return true;
+        }
+    }
     return *s && (*pat == '?' || toupper((unsigned char)*pat) == toupper((unsigned char)*s)) &&
            wildcard(pat + 1, s + 1);
 }

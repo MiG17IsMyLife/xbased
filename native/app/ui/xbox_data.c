@@ -303,21 +303,25 @@ static void chihiro_title(const char *root, const char *title, char *out, size_t
              regions == CHIHIRO_JPN ? " (JPN)" : regions == CHIHIRO_EXP ? " (EXP)" : "");
 }
 
-bool xd_read_game(const char *path, XdGame *g)
+XdGameResult xd_read_game(const char *path, XdGame *g)
 {
     memset(g, 0, sizeof(*g));
     snprintf(g->path, sizeof(g->path), "%s", path);
     xd_clean_name(path, g->title, sizeof(g->title));
     /* an extracted game (its folder, or its default.xbe): the XBE read as
      * it is, the folder's name its title until the certificate's */
-    char xbe[1024], chihiro_root[1024], game_id[5];
-    const char *chihiro_name = NULL;
-    const bool chihiro = nc_chihiro_xbe_path(path, xbe, sizeof(xbe), chihiro_root, sizeof(chihiro_root), game_id,
-                                             &chihiro_name);
+    char xbe[1024], chihiro_root[1024];
+    NcChihiroBoot game;
+    const NcChihiroXbePath chihiro_path = nc_chihiro_xbe_path(path, xbe, sizeof(xbe), chihiro_root,
+                                                           sizeof(chihiro_root), &game);
+    if (chihiro_path == NC_CHIHIRO_XBE_UNSUPPORTED) {
+        return XD_GAME_UNSUPPORTED;
+    }
+    const bool chihiro = chihiro_path == NC_CHIHIRO_XBE_FOUND;
     g->chihiro = chihiro;
     const bool folder = chihiro || nc_fold_xbe_path(path, xbe, sizeof(xbe));
     if (chihiro) {
-        chihiro_title(chihiro_root, chihiro_name, g->title, sizeof(g->title));
+        chihiro_title(chihiro_root, game.title, g->title, sizeof(g->title));
     } else if (folder) {
         char dir[1024];
         snprintf(dir, sizeof(dir), "%s", xbe);
@@ -334,7 +338,7 @@ bool xd_read_game(const char *path, XdGame *g)
         d.chd = -1;
     }
     if (d.chd < 0 && !(d.f = fopen(folder ? xbe : path, "rb"))) {
-        return false;
+        return XD_GAME_NO_METADATA;
     }
     if (d.chd >= 0) {
         g->size = nc_nbd_is(d.chd) ? (int64_t)nc_nbd_size(d.chd) : (int64_t)lseek(d.chd, 0, SEEK_END);
@@ -424,11 +428,11 @@ bool xd_read_game(const char *path, XdGame *g)
         fclose(d.f);
     }
     if (chihiro) {
-        snprintf(g->key, sizeof(g->key), "CH-%s-%08X", game_id, g->disc_sig);
+        snprintf(g->key, sizeof(g->key), "CH-%s-%08X", game.game_id, g->disc_sig);
     } else {
         snprintf(g->key, sizeof(g->key), "%08X.%u", g->title_id, g->version);
     }
-    return ok;
+    return ok ? XD_GAME_READ : XD_GAME_NO_METADATA;
 }
 
 void xd_free_game(XdGame *g)

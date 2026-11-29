@@ -30,9 +30,14 @@ typedef struct XdGame {
     uint8_t alt_keys[16][16];
 } XdGame;
 
-/* The game on an Xbox disc image (XISO, or a full dump's game partition).
- * False when it isn't one; the title is the file's name then. */
-bool xd_read_game(const char *path, XdGame *g);
+typedef enum {
+    XD_GAME_NO_METADATA,    /* use the file's name as a fallback title */
+    XD_GAME_READ,
+    XD_GAME_UNSUPPORTED,    /* a recognized game format with an unsupported title */
+} XdGameResult;
+
+/* Read a game's metadata from a disc image or an extracted folder. */
+XdGameResult xd_read_game(const char *path, XdGame *g);
 void xd_free_game(XdGame *g);
 /* A file's name without its folders, extension and (...) [...] groups. */
 void xd_clean_name(const char *path, char *out, size_t n);

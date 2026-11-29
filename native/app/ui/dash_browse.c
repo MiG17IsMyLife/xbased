@@ -310,10 +310,9 @@ static void add_file(const char *p)
         return;
     }
     XdGame g;
-    memset(&g, 0, sizeof(g));
-    const bool ok = xd_read_game(p, &g);
+    const XdGameResult result = xd_read_game(p, &g);
     xd_free_game(&g);
-    if (!ok) {
+    if (result != XD_GAME_READ) {
         dash_toast(T(S_NOT_A_GAME));
         return;
     }

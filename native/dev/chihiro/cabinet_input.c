@@ -217,9 +217,6 @@ bool chihiro_input_poll(NcJvs *j)
         pthread_mutex_unlock(&g_input_lock);
         return false;
     }
-    if (g_cabinet == NC_CHIHIRO_MAHJONG) {
-        return false;                 /* the panel uses the SC's serial port */
-    }
     if (g_cabinet == NC_CHIHIRO_OLLIE_KING) {
         /* The nose or tail goes down on shift up/down, or with the stick
          * pushed more than halfway forward or back. */

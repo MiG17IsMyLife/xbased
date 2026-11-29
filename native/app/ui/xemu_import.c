@@ -618,7 +618,7 @@ static void title_keys(Run *r, Keys *k)
                 goto merge;
             }
             XdGame g;
-            if (!xd_read_game(lg->g.path, &g) || !g.has_keys) {
+            if (xd_read_game(lg->g.path, &g) != XD_GAME_READ || !g.has_keys) {
                 xd_free_game(&g);
                 continue;
             }

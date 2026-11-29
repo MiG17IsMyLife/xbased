@@ -63,9 +63,6 @@ void nc_chihiro_board_init(const NcChihiroStorage *storage, const NcChihiroCoinS
 /* True once nc_chihiro_board_init has run (a Chihiro game is loaded). */
 bool nc_chihiro_board_active(void);
 
-/* Touch position in Elo controller units (0–4095 on each axis). */
-void nc_chihiro_board_touch(bool down, uint16_t x, uint16_t y);
-
 /* The QC and SC USB devices, for the USB controller to plug in.
  * NULL when the baseboard isn't active. */
 struct NcUsbDev *nc_chihiro_board_qc(void);

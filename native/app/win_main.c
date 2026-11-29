@@ -388,7 +388,6 @@ static void give_foreground(bool to_dash)
 static void *g_frame;   /* the session's frame (win_frame.h), NULL: the run's window on its own */
 static bool g_frame_hidden;     /* the run's window out of sight in it: the frame presents the pictures */
 static bool g_mgrab;            /* the mouse held for a game's stick (mouse_hold) */
-static bool g_touch_down;
 static uint32_t g_aim_buttons;
 static uint32_t g_mbuttons;     /* ... its buttons down (SDL_BUTTON_MASK) */
 static SDL_Window *g_mgrab_win;
@@ -401,10 +400,6 @@ static bool arcade_aim_active(void)
 
 static void release_cabinet_pointer(void)
 {
-    if (g_touch_down) {
-        g_touch_down = false;
-        nc_chihiro_board_touch(false, 0, 0);
-    }
     g_aim_buttons = 0;
     if (arcade_aim_active()) {
         nc_chihiro_board_aim(0, &(NcChihiroAim){0});
@@ -1392,16 +1387,6 @@ static bool cabinet_pointer(SDL_Window *win, float *x, float *y)
     }
 #endif
     return w > 0 && h > 0 && nc_present_sd_point((unsigned)w, (unsigned)h, x, y);
-}
-
-static bool cabinet_touch(SDL_Window *win, float x, float y)
-{
-    if (cabinet_pointer(win, &x, &y)) {
-        nc_chihiro_board_touch(true, (uint16_t)(x * 4095.0f), (uint16_t)((1.0f - y) * 4095.0f));
-        return true;
-    }
-    release_cabinet_pointer();
-    return false;
 }
 
 static void cabinet_aim(SDL_Window *win, float x, float y)
@@ -2449,9 +2434,6 @@ static void handle_game_event(SDL_Window *win, GameWindowState *state, const SDL
         }
         break;
     case SDL_EVENT_MOUSE_MOTION:
-        if (g_touch_down && !state->paused) {
-            cabinet_touch(win, event->motion.x, event->motion.y);
-        }
         if (arcade_aim_active() && !state->paused && wheel_focused(state->focused)) {
             cabinet_aim(win, event->motion.x, event->motion.y);
         }
@@ -2466,10 +2448,6 @@ static void handle_game_event(SDL_Window *win, GameWindowState *state, const SDL
                 g_aim_buttons |= SDL_BUTTON_MASK(event->button.button);
                 cabinet_aim(win, event->button.x, event->button.y);
             }
-        } else if (g_chihiro && im_cabinet_of(g_key) == IM_CAB_MAHJONG) {
-            if (event->button.button == SDL_BUTTON_LEFT && !state->paused) {
-                g_touch_down = cabinet_touch(win, event->button.x, event->button.y);
-            }
         } else if (g_mgrab) {
             g_mbuttons |= SDL_BUTTON_MASK(event->button.button);
         } else if (g_map.mouse_stick && state->focused && !state->paused) {
@@ -2480,10 +2458,6 @@ static void handle_game_event(SDL_Window *win, GameWindowState *state, const SDL
         play_pointer(2);
         break;
     case SDL_EVENT_MOUSE_BUTTON_UP:
-        if (g_touch_down && event->button.button == SDL_BUTTON_LEFT) {
-            cabinet_touch(win, event->button.x, event->button.y);
-            release_cabinet_pointer();
-        }
         if (arcade_aim_active()) {
             g_aim_buttons &= ~SDL_BUTTON_MASK(event->button.button);
             if (!state->paused && wheel_focused(state->focused)) {

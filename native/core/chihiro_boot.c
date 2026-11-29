@@ -61,31 +61,24 @@ static bool boot_in_dir(const char *path, char *out, size_t cap)
     return found;
 }
 
-static bool boot_executable(const char field[32], char out[32]);
-
-/* xbe's path relative to root, with backslashes. False if xbe isn't inside root. */
-static bool relative_to(const char *xbe, const char *root, char *out, size_t cap)
-{
-    const size_t n = strlen(root);
-    if (strncasecmp(xbe, root, n) || (xbe[n] != '/' && xbe[n] != '\\')) {
-        return false;
-    }
-    snprintf(out, cap, "%s", xbe + n + 1);
-    for (char *c = out; *c; c++) {
-        *c = *c == '/' ? '\\' : *c;
-    }
-    return true;
-}
+static const char *read_boot_id(int fd, NcChihiroBoot *game);
 
 /* For an XBE inside a game folder: looks up to 3 folders above it for a
  * boot.id that names it as the game's or the test menu's XBE. */
 static bool boot_of_xbe(const char *xbe, char *out, size_t cap, bool *test)
 {
-    char root[1024];
-    snprintf(root, sizeof(root), "%s", xbe);
+    char path[1024], root[1024];
+    const bool relative = xbe[0] != '/' && xbe[0] != '\\' && xbe[1] != ':';
+    const int len = snprintf(path, sizeof(path), "%s%s", relative ? "./" : "", xbe);
+    if (len < 0 || (size_t)len >= sizeof(path)) {
+        return false;
+    }
+    memcpy(root, path, (size_t)len + 1);
     for (int up = 0; up < 3; up++) {
-        char *a = strrchr(root, '/'), *b = strrchr(root, '\\');
-        char *cut = a > b ? a : b;
+        char *cut = strrchr(root, '/'), *backslash = strrchr(root, '\\');
+        if (backslash && (!cut || backslash > cut)) {
+            cut = backslash;
+        }
         if (!cut) {
             return false;
         }
@@ -95,13 +88,19 @@ static bool boot_of_xbe(const char *xbe, char *out, size_t cap, bool *test)
         }
         const int fd = open(out, O_RDONLY | O_CLOEXEC | O_BINARY);
         NcChihiroBoot game;
-        const bool ok = fd >= 0 && !nc_chihiro_boot_probe(fd, false, &game) && game.title;
+        const bool ok = !read_boot_id(fd, &game) && game.game_executable[0];
         if (fd >= 0) {
             close(fd);
         }
-        char rel[1024];
-        if (!ok || !relative_to(xbe, root, rel, sizeof(rel))) {
+        if (!ok) {
             return false;
+        }
+        char rel[1024];
+        snprintf(rel, sizeof(rel), "%s", path + (cut - root) + 1);
+        for (char *c = rel; *c; c++) {
+            if (*c == '/') {
+                *c = '\\';
+            }
         }
         if (!strcasecmp(rel, game.game_executable)) {
             *test = false;
@@ -131,7 +130,6 @@ static const struct {
     {"SGBZ", "SGBZ", "OutRun 2", NC_CHIHIRO_OUTRUN},
     {"SBJE", "SBJE", "OutRun 2 Special Tours", NC_CHIHIRO_OUTRUN},
     {"SBFY", "SBFY", "Crazy Taxi High Roller", NC_CHIHIRO_CRAZY_TAXI, true},
-    {"SBME", "SBME", "Sega Network Taisen Mahjong MJ3 Evolution", NC_CHIHIRO_MAHJONG},
     {"SBFN", "SBFN", "The House of the Dead III", NC_CHIHIRO_HOTD3, true},
     {"SBHF", "SBHF", "Ollie King", NC_CHIHIRO_OLLIE_KING},
     /* SBJK Needs network board firmware 12.09, its check (gs.xbe 0x64999) wants a minor version of 9 or more, so 13.05 fails with Error 14. */
@@ -175,15 +173,17 @@ uint16_t nc_chihiro_net_firmware(const char *game_id)
     return i >= 0 && k_games[i].net_firmware ? k_games[i].net_firmware : 0x1305;
 }
 
-/* k_games' entry for boot.id's 4 ID bytes, -1 for a game xbased doesn't run. */
-static int game_of_boot_id(const char raw[4])
+/* Resolve the raw boot ID to the supported title and its canonical ID. */
+static bool identify_game(NcChihiroBoot *game)
 {
     for (unsigned i = 0; i < sizeof(k_games) / sizeof(*k_games); i++) {
-        if (!memcmp(raw, k_games[i].boot_id, 4)) {
-            return (int)i;
+        if (!memcmp(game->game_id, k_games[i].boot_id, 4)) {
+            memcpy(game->game_id, k_games[i].game_id, sizeof(game->game_id));
+            game->title = k_games[i].title;
+            return true;
         }
     }
-    return -1;
+    return false;
 }
 
 /* path's boot.id opened for reading, -1 if it has none. */
@@ -339,21 +339,23 @@ bool nc_chihiro_boot_path(const char *path, char *out, size_t cap, bool *test)
     return found;
 }
 
-bool nc_chihiro_xbe_path(const char *path, char *out, size_t cap, char *root, size_t root_cap, char game_id[5],
-                         const char **title)
+NcChihiroXbePath nc_chihiro_xbe_path(const char *path, char *out, size_t cap, char *root, size_t root_cap,
+                                   NcChihiroBoot *game)
 {
     char boot[1024];
     if (!nc_chihiro_boot_path(path, boot, sizeof(boot), NULL)) {
-        return false;
+        return NC_CHIHIRO_XBE_NONE;
     }
     const int fd = open(boot, O_RDONLY | O_CLOEXEC | O_BINARY);
-    NcChihiroBoot game;
-    const bool ok = fd >= 0 && !nc_chihiro_boot_probe(fd, false, &game) && game.title;
+    const char *error = read_boot_id(fd, game);
     if (fd >= 0) {
         close(fd);
     }
-    if (!ok) {
-        return false;
+    if (error || !game->game_executable[0]) {
+        return NC_CHIHIRO_XBE_NONE;
+    }
+    if (!identify_game(game)) {
+        return NC_CHIHIRO_XBE_UNSUPPORTED;
     }
     const char *name = boot + strlen(boot);
     while (name > boot && name[-1] != '/' && name[-1] != '\\') {
@@ -361,19 +363,15 @@ bool nc_chihiro_xbe_path(const char *path, char *out, size_t cap, char *root, si
     }
     const size_t prefix = (size_t)(name - boot);
     const size_t root_len = prefix ? prefix - 1 : 1;
-    if (root_len >= root_cap || prefix + strlen(game.game_executable) >= cap) {
-        return false;
+    if (root_len >= root_cap || prefix + strlen(game->game_executable) >= cap) {
+        return NC_CHIHIRO_XBE_NONE;
     }
     snprintf(root, root_cap, "%.*s", (int)root_len, prefix ? boot : ".");
-    snprintf(out, cap, "%.*s%s", (int)prefix, boot, game.game_executable);
+    snprintf(out, cap, "%.*s%s", (int)prefix, boot, game->game_executable);
     for (char *c = out + prefix; *c; c++) {
         *c = *c == '\\' ? '/' : *c;
     }
-    memcpy(game_id, game.game_id, sizeof(game.game_id));
-    if (title) {
-        *title = game.title;
-    }
-    return true;
+    return NC_CHIHIRO_XBE_FOUND;
 }
 
 /* Checks and copies an XBE path from boot.id: must end in .xbe, no ".."
@@ -409,7 +407,7 @@ static bool boot_executable(const char field[32], char out[32])
     return true;
 }
 
-const char *nc_chihiro_boot_probe(int fd, bool test, NcChihiroBoot *game)
+static const char *read_boot_id(int fd, NcChihiroBoot *game)
 {
     enum { MEDIA_TYPE = 0x20, GAME_ID = 0x30, EXECUTABLE = 0xA0, TEST_EXECUTABLE = 0xC0 };
     char data[TEST_EXECUTABLE + sizeof(game->executable)];
@@ -435,17 +433,27 @@ const char *nc_chihiro_boot_probe(int fd, bool test, NcChihiroBoot *game)
     }
     if (len < TEST_EXECUTABLE + (ssize_t)sizeof(game->executable) ||
         !boot_executable(data + TEST_EXECUTABLE, game->test_executable)) {
-        if (test) {
-            return "The Chihiro boot.id has no valid test executable.";
-        }
         game->test_executable[0] = 0;
     }
-    memcpy(game->executable, test ? game->test_executable : game->game_executable, sizeof(game->executable));
-    const int known = game_of_boot_id(data + GAME_ID);
-    if (known < 0) {
+    memcpy(game->game_id, data + GAME_ID, 4);
+    return NULL;
+}
+
+const char *nc_chihiro_boot_probe(int fd, bool test, NcChihiroBoot *game)
+{
+    const char *error = read_boot_id(fd, game);
+    if (error || !game->game_executable[0]) {
+        return error;
+    }
+    if (!memcmp(game->game_id, "SBME", 4)) {
+        return "Chihiro satellite terminal games are outside xbased's support scope.";
+    }
+    if (test && !game->test_executable[0]) {
+        return "The Chihiro boot.id has no valid test executable.";
+    }
+    if (!identify_game(game)) {
         return "This game is not supported yet.";
     }
-    memcpy(game->game_id, k_games[known].game_id, sizeof(game->game_id));
-    game->title = k_games[known].title;
+    memcpy(game->executable, test ? game->test_executable : game->game_executable, sizeof(game->executable));
     return NULL;
 }

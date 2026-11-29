@@ -220,11 +220,11 @@ void dash_take_folder(void)
     if (SDL_GetAtomicInt(&g_play_file_set)) {
         static LibGame once;
         memset(&once, 0, sizeof(once));
-        if (xd_read_game(g_play_file, &once.g)) {
-            xd_free_game(&once.g);
+        const XdGameResult result = xd_read_game(g_play_file, &once.g);
+        xd_free_game(&once.g);
+        if (result == XD_GAME_READ) {
             launch_game(&once, NULL);
         } else {
-            xd_free_game(&once.g);
             dash_toast(T(S_NOT_A_GAME));
         }
         SDL_SetAtomicInt(&g_play_file_set, 0);

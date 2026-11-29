@@ -263,8 +263,7 @@ ImCabinet im_cabinet_of(const char *key)
  * two levers (stick, trigger, button), a pedal and a card reader. */
 bool im_cabinet_has_wheel(ImCabinet cabinet)
 {
-    return cabinet != IM_CAB_MAHJONG && cabinet != IM_CAB_HOTD3 && cabinet != IM_CAB_OLLIE_KING &&
-           cabinet != IM_CAB_GBOS;
+    return cabinet != IM_CAB_HOTD3 && cabinet != IM_CAB_OLLIE_KING && cabinet != IM_CAB_GBOS;
 }
 
 bool im_cabinet_has(ImCabinet cabinet, int input)
@@ -489,7 +488,7 @@ void im_cabinet_path(ImCabinet cabinet, char *out, size_t n)
 {
     static const char *const names[] = {
         [IM_CAB_MAXIMUM_TUNE] = "MAXIMUM_TUNE", [IM_CAB_OUTRUN] = "OUTRUN", [IM_CAB_CRAZY_TAXI] = "CRAZY_TAXI",
-        [IM_CAB_MAHJONG] = "MAHJONG", [IM_CAB_HOTD3] = "HOTD3",
+        [IM_CAB_HOTD3] = "HOTD3",
         [IM_CAB_OLLIE_KING] = "OLLIE_KING", [IM_CAB_GBOS] = "GBOS",
     };
     const char *name = (unsigned)cabinet < SDL_arraysize(names) && names[cabinet] ? names[cabinet] : "OTHER";
@@ -524,8 +523,8 @@ static SDL_EnumerationResult SDLCALL game_file(void *userdata, const char *dir, 
 {
     GameFiles *f = userdata;
     const size_t n = strlen(name);
-    if (f->n < (int)SDL_arraysize(f->path) && !strncmp(name, "CH-", 3) && strncmp(name, "CH-CAB-", 7) && n > 4 &&
-        !SDL_strcasecmp(name + n - 4, ".ini")) {
+    if (f->n < (int)SDL_arraysize(f->path) && n > 4 && !strncmp(name, "CH-", 3) &&
+        !SDL_strcasecmp(name + n - 4, ".ini") && nc_chihiro_game_title(name + 3)) {
         snprintf(f->path[f->n++], sizeof(f->path[0]), "%s%s", dir, name);
     }
     return SDL_ENUM_CONTINUE;

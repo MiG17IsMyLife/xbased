@@ -512,6 +512,12 @@ static void cache_load(const ScanArgs *a, const bool *there)
         if (in < 0 || by_path(fld[0])) {
             continue;
         }
+        const char *board = k == 10 ? fld[9] : "";
+        const size_t board_len = strcspn(board, "\r\n");
+        const bool chihiro = board_len >= 4;
+        if (chihiro && !nc_chihiro_game_title(board)) {
+            continue;
+        }
         LibGame *e = calloc(1, sizeof(*e));
         if (!e) {
             break;
@@ -533,12 +539,9 @@ static void cache_load(const ScanArgs *a, const bool *there)
             e->mtime = -1;      /* written before the year or the disc's signature were: read again */
         }
         snprintf(g->title, sizeof(g->title), "%.*s", (int)strcspn(title, "\r\n"), title);
-        /* The Chihiro code is followed by the title format version.
-         * The settings key still uses the code and executable signature. */
-        const char *board = k == 10 ? fld[9] : "";
-        const size_t board_len = strcspn(board, "\r\n");
-        if (board_len >= 4 && nc_chihiro_game_title(board)) {
-            g->chihiro = true;
+        g->chihiro = chihiro;
+        if (chihiro) {
+            /* The suffix records the title format version, not part of the settings key. */
             snprintf(g->key, sizeof(g->key), "CH-%.4s-%08X", board, g->disc_sig);
             if (board_len != 6 || memcmp(board + 4, ":3", 2)) {
                 e->mtime = -1;    /* titles from an older format: read again (:3 names builds, "Ver.B") */
@@ -622,7 +625,9 @@ static void add_game(const char *path, const SDL_PathInfo *pi)
     }
     /* new, or changed since: read */
     XdGame g;
-    xd_read_game(path, &g);
+    if (xd_read_game(path, &g) == XD_GAME_UNSUPPORTED) {
+        return;
+    }
     if (g.icon) {
         char ip[1200];
         icon_path(&g, ip, sizeof(ip));

@@ -31,12 +31,16 @@ typedef struct NcChihiroBoot {
  * NULL) is set when path was the test menu's XBE. False if none is found. */
 bool nc_chihiro_boot_path(const char *path, char *out, size_t cap, bool *test);
 
-/* For path (as above): the game XBE's path, the game folder (root) and the
- * game ID; title (may be NULL) gets the name xbased shows for this build
- * ("OutRun 2 (Beta)"). Opening the test XBE uses the game's settings, found
- * this way. */
-bool nc_chihiro_xbe_path(const char *path, char *out, size_t cap, char *root, size_t root_cap, char game_id[5],
-                         const char **title);
+typedef enum {
+    NC_CHIHIRO_XBE_NONE,
+    NC_CHIHIRO_XBE_FOUND,
+    NC_CHIHIRO_XBE_UNSUPPORTED,
+} NcChihiroXbePath;
+
+/* Resolve a supported game's main XBE, root folder and boot metadata.
+ * Opening the test XBE also resolves to the main XBE for game settings. */
+NcChihiroXbePath nc_chihiro_xbe_path(const char *path, char *out, size_t cap, char *root, size_t root_cap,
+                                   NcChihiroBoot *game);
 
 /* The name xbased shows for a game ID from boot.id ("SGBZ": "OutRun 2"),
  * NULL for a game it doesn't run. */
@@ -48,7 +52,6 @@ typedef enum {
     NC_CHIHIRO_MAXIMUM_TUNE,    /* H-pattern gears, card reader, Namco V257 */
     NC_CHIHIRO_OUTRUN,          /* up/down shift lever, Sega servo drive board */
     NC_CHIHIRO_CRAZY_TAXI,      /* D/R lever and JUMP, a sprung wheel (no motor) */
-    NC_CHIHIRO_MAHJONG,         /* a touch panel, no wheel */
     NC_CHIHIRO_HOTD3,          /* two JVS aiming devices */
     NC_CHIHIRO_OLLIE_KING,      /* a tilting skateboard deck */
     NC_CHIHIRO_GBOS,            /* two sticks, a pedal and a card reader */

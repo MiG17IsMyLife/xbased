@@ -1,7 +1,7 @@
 /*
  * Chihiro baseboard SC device (baseboard.h): two serial ports (UARTs).
  *
- *   channel 0  card reader (38,400 baud) or Elo touchscreen (19,200 baud)
+ *   channel 0  card reader (38,400 baud)
  *   channel 1  the game's drive board (drive.h), 31,250 baud, or Gundam's
  *              IC card reader (hw210.h)
  *
@@ -26,7 +26,7 @@ uint64_t nc_ke_now_ns(void);
 /* Time one byte takes on the line: 8 data bits + start + stop = 10 bits. */
 static uint64_t uart_byte_ns(unsigned channel)
 {
-    return 10000000000ull / (channel ? 31250u : chihiro_touch_connected() ? 19200u : 38400u);
+    return 10000000000ull / (channel ? 31250u : 38400u);
 }
 
 /*
@@ -85,11 +85,6 @@ static void uart_receive(ChihiroUsbBoard *b, unsigned channel, unsigned count, u
     unsigned n = 0;
     if (channel) {
         n = drive_line_take(uart, b->rx[channel], MIN(count, CHIHIRO_USB_PACKET), now);
-    } else if (now >= uart->rx_next_ns && chihiro_touch_connected()) {
-        n = chihiro_touch_read(b->rx[channel], MIN(count, CHIHIRO_USB_PACKET));
-        if (n) {
-            uart->rx_next_ns = now + uart_byte_ns(channel) * n;
-        }
     } else if (now >= uart->tx_until_ns && now >= uart->rx_next_ns) {
         /*
          * The card reader's answer is handed over whole (up to a packet),
@@ -118,8 +113,7 @@ static void uart_receive(ChihiroUsbBoard *b, unsigned channel, unsigned count, u
     static unsigned budget = 300;
     if (n && !channel && chihiro_trace(&budget)) {
         char h[CHIHIRO_HEX_CAP];
-        nc_log("xbased-chihiro", "%s <-%s", chihiro_touch_connected() ? "touch" : "card",
-               chihiro_hex(b->rx[channel], n, h));
+        nc_log("xbased-chihiro", "card <-%s", chihiro_hex(b->rx[channel], n, h));
     }
 }
 
@@ -142,19 +136,16 @@ void chihiro_sc_send(ChihiroUsbBoard *b, unsigned channel, const uint8_t *bytes,
             }
             /* An answer starts once the byte that completed the frame is in. */
             drive_line_fill(uart, uart->tx_until_ns);
-        } else if (!chihiro_touch_connected()) {
+        } else {
             nc_card_reader_rx(&nc_chihiro_card_reader, bytes[i]);
         }
-    }
-    if (!channel && chihiro_touch_connected()) {
-        chihiro_touch_write(bytes, n);
     }
     /* Nothing comes back until one byte time after the send ends. */
     uart->rx_next_ns = uart->tx_until_ns + uart_byte_ns(channel);
     static unsigned budget = 300;
     if (!channel && chihiro_trace(&budget)) {
         char h[CHIHIRO_HEX_CAP];
-        nc_log("xbased-chihiro", "%s ->%s", chihiro_touch_connected() ? "touch" : "card", chihiro_hex(bytes, n, h));
+        nc_log("xbased-chihiro", "card ->%s", chihiro_hex(bytes, n, h));
     }
 }
 

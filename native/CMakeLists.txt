@@ -99,7 +99,6 @@ add_library(nc_chihiro STATIC
   dev/chihiro/baseboard_usb.c
   dev/chihiro/baseboard_qc.c
   dev/chihiro/baseboard_sc.c
-  dev/chihiro/elo_touch.c
   dev/chihiro/coin_settings.c
   dev/chihiro/jvs.c
   dev/chihiro/crp1231.c

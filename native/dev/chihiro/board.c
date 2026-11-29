@@ -39,8 +39,6 @@ void nc_chihiro_board_init(const NcChihiroStorage *storage, const NcChihiroCoinS
     chihiro_cards_init(storage);
     chihiro_ic_cards_init(storage, nc_chihiro_cabinet(game_id) == NC_CHIHIRO_GBOS);
     chihiro_input_init(game_id);
-    const bool mahjong = nc_chihiro_cabinet(game_id) == NC_CHIHIRO_MAHJONG;
-    chihiro_touch_init(mahjong);
     nc_chihiro_lpc_set_type1(nc_chihiro_type1_media(game_id));
     nc_chihiro_drive = nc_chihiro_drive_for(game_id);
     if (nc_chihiro_drive && nc_chihiro_drive->init) {
@@ -50,10 +48,6 @@ void nc_chihiro_board_init(const NcChihiroStorage *storage, const NcChihiroCoinS
 
     chihiro_usb_init(&g_qc, true);
     chihiro_usb_init(&g_sc, false);
-    if (mahjong) {
-        /* MJ3 checks (DIP & 0x16) against 0x04 for its monitor. */
-        g_qc.dip_switches = 0xcd;
-    }
     g_qc.jvs.output = jvs_outputs;
 
     /* NC_CHIHIRO_REGION: the cabinet's region (1 Japan, 2 USA, 3 Export),

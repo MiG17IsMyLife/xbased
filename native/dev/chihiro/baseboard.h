@@ -124,10 +124,6 @@ void chihiro_qc_out_done(ChihiroUsbBoard *b, int ep);
 void chihiro_sc_status(const ChihiroUsbBoard *b, uint8_t request, uint8_t reply[8]);
 bool chihiro_sc_request(ChihiroUsbBoard *b, uint8_t request, unsigned value, unsigned count, uint8_t reply[8]);
 void chihiro_sc_send(ChihiroUsbBoard *b, unsigned channel, const uint8_t *bytes, unsigned n);
-void chihiro_touch_init(bool connected);
-bool chihiro_touch_connected(void);
-void chihiro_touch_write(const uint8_t *bytes, unsigned count);
-unsigned chihiro_touch_read(uint8_t *bytes, unsigned count);
 
 /* Settings EEPROM (coin_settings.c) */
 void chihiro_coin_settings_init(ChihiroUsbBoard *b);

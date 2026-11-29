@@ -54,7 +54,7 @@ static void test_modulate(void)
     HT_CHECK(n > 0 && n == strlen(buf));
     dump("psh_modulate");
     HT_EQ_INT(un, 0);
-    HT_CHECK(strstr(buf, "vec4 t0 = samp(0u, nvproj(vTex0).xy);") != NULL);
+    HT_CHECK(strstr(buf, "vec4 t0 = samp(0u, nvproj(vTex0S).xy);") != NULL);
     HT_CHECK(strstr(buf, "vec3 nvproj(vec4 t)") != NULL);
     HT_CHECK(strstr(buf, "vec3 A = max(t0.rgb, 0.0);") != NULL);
     HT_CHECK(strstr(buf, "float Aa = max(t0.a, 0.0);") != NULL);
@@ -259,7 +259,7 @@ static void test_bumpenv(void)
     HT_CHECK(strstr(buf, "vec2 d = mat2(unpackHalf2x16(pc.bump.x), unpackHalf2x16(pc.bump.y)) * "
                          "sgn8(t0.bg);") != NULL);
     HT_CHECK(strstr(buf, "t1 = samp(1u, vTex1.xy + d);") != NULL);      /* (s, t) not divided by q (4ce115b94e) */
-    HT_CHECK(strstr(buf, "vec4 t2 = samp(2u, nvproj(vTex2).xy);") != NULL);
+    HT_CHECK(strstr(buf, "vec4 t2 = samp(2u, nvproj(vTex2S).xy);") != NULL);
     k.vol = 2;                          /* t1 a volume: r passes through */
     HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), &un) > 0);
     HT_CHECK(strstr(buf, "t1 = samp3(1u, vec3(vTex1.xy + d, vTex1.z));") != NULL);
@@ -313,7 +313,7 @@ static void test_color_key(void)
     HT_CHECK(strstr(buf, "ckey(t2,") == NULL);
     HT_CHECK(strstr(buf, "if (ckey(t3, 0x00000000u, 0xffffffffu)) { t3 = vec4(0.0); }") != NULL);
     /* the test follows the fetch and comes before the combiners read the texel */
-    const char *fetch = strstr(buf, "vec4 t0 = samp(0u, nvproj(vTex0).xy);");
+    const char *fetch = strstr(buf, "vec4 t0 = samp(0u, nvproj(vTex0S).xy);");
     const char *test = strstr(buf, "if (ckey(t0,");
     const char *comb = strstr(buf, "/* combiner stage 0 */");
     HT_CHECK(fetch && test && comb && fetch < test && test < comb);
@@ -334,7 +334,7 @@ static void test_texture_kind(void)
     unsigned un = 99;
     HT_CHECK(hle_psh_glsl(&k, buf, sizeof(buf), &un) > 0);
     HT_CHECK(strstr(buf, "cube2d") == NULL && strstr(buf, "samp2(") == NULL);  /* as it was */
-    HT_CHECK(strstr(buf, "vec4 t0 = samp(0u, nvproj(vTex0).xy);") != NULL);
+    HT_CHECK(strstr(buf, "vec4 t0 = samp(0u, nvproj(vTex0S).xy);") != NULL);
     HT_CHECK(strstr(buf, "vec4 t1 = sampc(1u, vTex1.xyz);") != NULL);
     k.compare |= HLE_PSH_TKIND_BIT(0) | HLE_PSH_TKIND_BIT(1);
     HT_EQ_U32(HLE_PSH_TKIND(&k, 0), 1);

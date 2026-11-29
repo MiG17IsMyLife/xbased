@@ -47,6 +47,8 @@
 #include "native/app/win_auto.h"
 #include "native/app/win_devctl.h"
 #include "native/app/win_mods.h"
+#include "native/app/presets.h"
+#include "native/dev/dev.h"
 #include "native/core/cheats.h"
 #include "native/core/core.h"
 #include "native/core/mods.h"
@@ -1225,6 +1227,8 @@ static void notice(const char *text, const char *after_file)
     g_notice_t0 = after_file ? 0 : ui_time();
 }
 
+static void presets_tick(void);
+
 /* Each refresh of the window's loop, before it: the overlay it needs, if
  * any. Before the game's first frame, the picture the run before left (or
  * black); then that picture fading into the game's, or the game's rushing
@@ -1232,6 +1236,7 @@ static void notice(const char *text, const char *after_file)
 static void overlay_tick(void)
 {
     screenshot_end();
+    presets_tick();
     if (!ui_is_overlay()) {
         return;
     }
@@ -1324,12 +1329,115 @@ static void overlay_tick(void)
     }
 }
 
+/* ------------------------------------------------------------ shader presets */
+
+/* The CRT filter ("crt": a built-in one, 1-3, or a preset) and the video
+ * signal ("signal") as set (#463); the beam simulator only while the
+ * emulated vblank keeps to 2-4 of the display's refreshes (presets_tick). */
+static struct {
+    char crt[160], sig[64];
+    bool beam;              /* the beam simulator asked for */
+    unsigned k;             /* ... running at k refreshes a frame (0: not) */
+    double bad_t0;          /* the refreshes not fitting it since (0: they do) */
+    bool told;              /* this run's notice of it given */
+    uint32_t seq;           /* the presets' outcome last looked at */
+} g_pre;
+
+static void presets_apply(void)
+{
+    char tube[1200], sig[1200];
+    hle_present_set_crt(nc_presets_crt_builtin(g_pre.crt));
+    const bool beam = nc_presets_is_beam(g_pre.crt);
+    if (!nc_presets_crt_path(g_pre.crt, tube, sizeof(tube)) && g_pre.crt[0] &&
+        !nc_presets_crt_builtin(g_pre.crt) && strcmp(g_pre.crt, "0") != 0) {
+        nc_log("xbased-app", "CRT filter: %s isn't in the shaders folder: none", g_pre.crt);
+    }
+    nc_presets_signal_path(g_pre.sig, sig, sizeof(sig));
+    if (beam != g_pre.beam) {
+        g_pre.beam = beam;
+        g_pre.k = 0;
+        g_pre.bad_t0 = 0;
+    }
+    if (beam && !g_pre.k) {
+        tube[0] = 0;        /* not before the display's refreshes are seen to fit it */
+    }
+    hle_present_set_subframes(beam && g_pre.k ? g_pre.k : 1);
+    hle_present_set_presets(sig, tube);
+}
+
+/* crt, sig: the settings' values (NULL: as they were) */
+static void presets_set(const char *crt, const char *sig)
+{
+    if (crt) {
+        snprintf(g_pre.crt, sizeof(g_pre.crt), "%s", crt);
+    }
+    if (sig) {
+        snprintf(g_pre.sig, sizeof(g_pre.sig), "%s", sig);
+    }
+    presets_apply();
+}
+
+/* Each refresh: a preset that couldn't be made told; the beam simulator on
+ * while the vblank keeps to 2-4 of the display's refreshes (its subframes
+ * that many), off once it doesn't for a while (a notice, once a run). */
+static void presets_tick(void)
+{
+    char why[300];
+    uint32_t seq = 0;
+    const int st = hle_present_presets_state(why, sizeof(why), &seq);
+    if (seq != g_pre.seq) {
+        g_pre.seq = seq;
+        if (st < 0) {
+            char *c = strchr(why, ':');
+            if (c) {
+                *c = 0;
+            }
+            char t[400];
+            snprintf(t, sizeof(t), T(S_PRESET_FAILED), why);
+            notice(t, NULL);
+        }
+    }
+    if (!g_pre.beam) {
+        return;
+    }
+    const unsigned k = nc_dev_nv2a_vblank_refreshes();
+    const double now = ui_time();
+    if (k >= 2 && k <= 4) {
+        g_pre.bad_t0 = 0;
+        if (k != g_pre.k) {
+            g_pre.k = k;
+            nc_log("xbased-app", "CRT beam simulator: %u refreshes a frame", k);
+            presets_apply();
+        }
+        return;
+    }
+    if (g_pre.bad_t0 <= 0) {
+        g_pre.bad_t0 = now;
+    }
+    /* a moment for the display's refreshes to be measured (a run's start, a
+     * window going full screen), a lock lost for a moment kept */
+    if (now - g_pre.bad_t0 < (g_pre.k ? 1.5 : 4.0)) {
+        return;
+    }
+    if (g_pre.k) {
+        g_pre.k = 0;
+        presets_apply();
+    }
+    if (!g_pre.told) {
+        g_pre.told = true;
+        nc_log("xbased-app", "CRT beam simulator: off, the vblank keeps to %u of the display's refreshes "
+               "(needs 2-4: 120, 180 or 240 Hz for 60 Hz games, no G-Sync or FreeSync)", k);
+        notice(T(S_BEAM_OFF), NULL);
+    }
+}
+
 /* What applies at once of the settings (the picture's shape and filters,
  * the volume): the game's over the global ones. */
 static void apply_cfg(const Config *global, const Config *game, bool sound)
 {
     const Config *pick[2] = {game, global};
     int crop_h = 0, crop_v = 0;     /* none unless set (a game's back to "global" leaves none) */
+    const char *crt = "0", *sig = "off";
     for (int k = 1; k >= 0; k--) {
         const Config *c = pick[k];
         const char *v;
@@ -1356,7 +1464,10 @@ static void apply_cfg(const Config *global, const Config *game, bool sound)
             nc_present_set_down(atoi(v));
         }
         if ((v = cfg_get(c, "crt"))) {
-            hle_present_set_crt(atoi(v));
+            crt = v;
+        }
+        if ((v = cfg_get(c, "signal"))) {
+            sig = v;
         }
         if ((v = cfg_get(c, "vsync"))) {
             hle_present_set_vsync(atoi(v) != 0);
@@ -1379,6 +1490,7 @@ static void apply_cfg(const Config *global, const Config *game, bool sound)
         }
     }
     nc_present_set_crop(crop_h, crop_v);
+    presets_set(crt, sig);
     g_fx = cfg_bool(global, "ui.fx", true);
 }
 
@@ -2143,7 +2255,9 @@ int main(int argc, char *argv[])
         } else if (!strncmp(a, "downsample=", 11)) {
             nc_present_set_down(atoi(a + 11));
         } else if (!strncmp(a, "crt=", 4)) {
-            hle_present_set_crt(atoi(a + 4));
+            presets_set(a + 4, NULL);
+        } else if (!strncmp(a, "signal=", 7)) {
+            presets_set(NULL, a + 7);
         } else if (!strncmp(a, "vsync=", 6)) {
             hle_present_set_vsync(atoi(a + 6) != 0);
         } else if (!strncmp(a, "volume=", 7)) {

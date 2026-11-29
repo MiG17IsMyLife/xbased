@@ -9,6 +9,7 @@
 #include "native/app/ui/input_map.h"
 #include "native/app/mod_fit.h"
 #include "native/app/mod_jmp.h"
+#include "native/app/presets.h"
 #include "native/app/win_mods.h"
 #include "native/core/xcheat.h"
 /* (a state's JPEG thumbnail, load_thumb) */
@@ -43,6 +44,127 @@ static void unlist_yes(Dash *d)
 
 /* ------------------------------------------------------------ shared rows */
 
+/* a setting as it applies to what's being edited: a game's own, else the
+ * global one, else def */
+static const char *applied(const char *key, const char *def)
+{
+    const char *v = D.editing_game ? cfg_get(&D.game, key) : NULL;
+    v = v ? v : cfg_get(&D.global, key);
+    return v ? v : def;
+}
+
+/* The beam simulator can be had on this display: its refresh 2-4 times a
+ * console's (60 or 50 Hz), or full screen at a multiple of 60 Hz (fsrate)
+ * and a mode of the display's that is one (win_main.c fs_mode). Looked at
+ * once a second. */
+static bool beam_avail(void)
+{
+    static double t;
+    static bool ok;
+    const double now = ui_time();
+    if (t > 0 && now - t < 1.0) {
+        return ok;
+    }
+    t = now;
+    ok = false;
+    SDL_Window *w = dash_win();
+    const SDL_DisplayID d = w ? SDL_GetDisplayForWindow(w) : SDL_GetPrimaryDisplay();
+    const SDL_DisplayMode *m = SDL_GetCurrentDisplayMode(d);
+    if (m && (nc_presets_beam_fit(m->refresh_rate, 60.0f) || nc_presets_beam_fit(m->refresh_rate, 50.0f))) {
+        ok = true;
+        return ok;
+    }
+    const char *fr = cfg_get(&D.global, "fsrate");
+    const SDL_DisplayMode *dm = SDL_GetDesktopDisplayMode(d);
+    if (!fr || strcmp(fr, "60") != 0 || !dm) {
+        return ok;
+    }
+    int n = 0;
+    SDL_DisplayMode **ms = SDL_GetFullscreenDisplayModes(d, &n);
+    for (int i = 0; ms && i < n && !ok; i++) {
+        ok = ms[i]->w == dm->w && ms[i]->h == dm->h && ms[i]->refresh_rate <= dm->refresh_rate + 0.5f &&
+             nc_presets_beam_fit(ms[i]->refresh_rate, 60.0f);
+    }
+    SDL_free(ms);
+    return ok;
+}
+
+/* The CRT filter: off, the built-in ones, the presets shipped that are in
+ * the shaders folder, then the user's own .slangp files at its top (#463);
+ * the beam simulator greyed where the display can't run it. */
+static void row_crt(List *l)
+{
+    enum { MAXV = 4 + 4 + 24 };
+    static char user[24][128], uval[24][160], uname[24][128];
+    static int nu = -1;
+    static double scanned;
+    if (nu < 0 || ui_time() - scanned > 2.0) {
+        scanned = ui_time();
+        nu = nc_presets_user(user, 24);
+        for (int i = 0; i < nu; i++) {
+            snprintf(uval[i], sizeof(uval[i]), "%s%s", NC_CRT_FILE, user[i]);
+            snprintf(uname[i], sizeof(uname[i]), "%s", user[i]);
+            char *dot = strrchr(uname[i], '.');
+            if (dot) {
+                *dot = 0;
+            }
+        }
+    }
+    const char *vals[MAXV], *names[MAXV];
+    bool avail[MAXV];
+    int n = 0;
+    static const char *const bv[] = {"0", "1", "2", "3"};
+    const char *bn[] = {T(S_OFF), T(S_CRT_SOFT), T(S_CRT_TV), T(S_CRT_ARCADE)};
+    for (int i = 0; i < 4; i++) {
+        vals[n] = bv[i];
+        names[n] = bn[i];
+        avail[n++] = true;
+    }
+    static const char *const pv[] = {NC_CRT_GUEST, NC_CRT_LOTTES, NC_CRT_GEOM, NC_CRT_BEAM};
+    const char *pn[] = {"CRT Guest Advanced", "CRT Lottes", "CRT Geom", T(S_CRT_BEAM)};
+    for (int i = 0; i < 4; i++) {
+        char p[1200];
+        if (nc_presets_crt_path(pv[i], p, sizeof(p))) {
+            vals[n] = pv[i];
+            names[n] = pn[i];
+            avail[n++] = !nc_presets_is_beam(pv[i]) || beam_avail();
+        }
+    }
+    for (int i = 0; i < nu && n < MAXV; i++) {
+        vals[n] = uval[i];
+        names[n] = uname[i];
+        avail[n++] = true;
+    }
+    /* the beam simulator's own help while it's the value */
+    if (nc_presets_is_beam(applied("crt", "0"))) {
+        list_next_off(LIST_ON, S_H_BEAM);
+        if (!beam_avail()) {
+            list_next_off(LIST_OFF_VALUE, S_H_BEAM_NA);
+        }
+    }
+    opt_choice_avail(l, S_CRT, "crt", vals, names, n, "0", avail, S_H_BEAM_NA);
+}
+
+/* The video signal (#463): the console's analog cable, alone or under any
+ * CRT filter; the ones shipped that are in the shaders folder. */
+static void row_signal(List *l)
+{
+    static const char *const sv[] = {"off", "ntsc-composite", "ntsc-svideo", "pal-composite", "rf"};
+    const char *sn[] = {T(S_SIG_RGB), T(S_SIG_NTSC_COMP), T(S_SIG_NTSC_SVIDEO), T(S_SIG_PAL_COMP), T(S_SIG_RF)};
+    const char *vals[5], *names[5];
+    int n = 0;
+    for (int i = 0; i < 5; i++) {
+        char p[1200];
+        if (i == 0 || nc_presets_signal_path(sv[i], p, sizeof(p))) {
+            vals[n] = sv[i];
+            names[n++] = sn[i];
+        }
+    }
+    if (n > 1) {
+        opt_choice(l, S_SIGNAL, "signal", vals, names, n, "off");
+    }
+}
+
 static void rows_video(List *l)
 {
     static const char *const sv[] = {"1", "2", "3", "4", "5", "6", "7", "8"};
@@ -65,21 +187,35 @@ static void rows_video(List *l)
     const char *crn[] = {T(S_OFF), "2 px", "4 px", "8 px", "12 px", "16 px", "24 px", "32 px", "48 px"};
     opt_choice(l, S_CROP_H, "croph", crv, crn, 9, "0");
     opt_choice(l, S_CROP_V, "cropv", crv, crn, 9, "0");
+    /* a CRT filter that's a preset scales the picture itself from the
+     * console's resolution; a video signal starts from it (#463) */
+    const char *crt = applied("crt", "0"), *sig = applied("signal", "off");
+    char pp[1200];
+    const bool tube = !nc_presets_crt_builtin(crt) && nc_presets_crt_path(crt, pp, sizeof(pp));
+    const bool signal = nc_presets_signal_path(sig, pp, sizeof(pp));
+    if (tube) {
+        list_next_off(LIST_OFF, S_H_BY_TUBE);
+    }
     opt_bool(l, S_FXAA, "fxaa", false, false);
     static const char *anv[] = {"0", "2", "4", "8", "16"};
     const char *ann[] = {T(S_OFF), "2x", "4x", "8x", "16x"};
     opt_choice(l, S_ANISO, "aniso", anv, ann, 5, "0");
     static const char *uv[] = {"bilinear", "fsr", "nearest"};
     const char *un[] = {T(S_BILINEAR), "AMD FSR 1", T(S_NEAREST)};
+    if (tube) {
+        list_next_off(LIST_OFF, S_H_BY_TUBE);
+    }
     opt_choice(l, S_UPSCALE, "upscale", uv, un, 3, "bilinear");
     /* the frame at the render scale averaged to the console's resolution
      * (times 2 or 4) before it's scaled to the screen (#427) */
     static const char *dsv[] = {"0", "1", "2", "4"};
     const char *dsn[] = {T(S_OFF), "1x", "2x", "4x"};
+    if (tube || signal) {
+        list_next_off(LIST_OFF, tube ? S_H_BY_TUBE : S_H_BY_SIGNAL);
+    }
     opt_choice(l, S_DOWNSAMPLE, "downsample", dsv, dsn, 4, "0");
-    static const char *cv[] = {"0", "1", "2", "3"};
-    const char *cn[] = {T(S_OFF), T(S_CRT_SOFT), T(S_CRT_TV), T(S_CRT_ARCADE)};
-    opt_choice(l, S_CRT, "crt", cv, cn, 4, "0");
+    row_crt(l);
+    row_signal(l);
 }
 
 /* PAL games at 60 Hz, as a PAL console with PAL-60 on runs them, or 50 Hz */
@@ -591,55 +727,66 @@ void scr_game_settings(void)
     const float W = ui_w(), H = ui_h();
     draw_header(T(S_GAME_SETTINGS), D.cur->g.title);
     D.editing_game = true;
-    List l;
-    list_begin(&l, 74, 150, W - 148, dash_list_h(150, 58), 58);    /* above the help (dash_help) */
-    (void)H;
-    list_heading(&l, T(S_VIDEO));
-    rows_video(&l);
-    opt_bool(&l, S_SHOW_FPS, "showfps", false, false);
-    opt_bool(&l, S_VSYNC, "vsync", true, false);
-    {
-        /* the limit when this game's frame rate is unlocked (Mods & patches) */
-        static const char *const mv[] = {"refresh", "60", "90", "120", "144", "240", "0"};
-        const char *mn[] = {T(S_MAXFPS_REFRESH), "60 fps", "90 fps", "120 fps", "144 fps", "240 fps",
-                            T(S_MAXFPS_NONE)};
-        opt_choice(&l, S_MAXFPS, "maxfps", mv, mn, 7, "refresh");
+    /* the global settings' tabs, LB and RB turning them (#463) */
+    static const enum UiStr tabs[] = {S_VIDEO, S_AUDIO, S_SYSTEM};
+    if (D.tab < 0 || D.tab > 2) {
+        D.tab = 0;
     }
-    /* the sound: a game mixed louder or quieter than the others has its own
-     * volume (#336) */
-    list_heading(&l, T(S_AUDIO));
-    {
+    tab_bar(tabs, 3);
+    List l;
+    list_begin(&l, 74, 190, W - 148, dash_list_h(190, 58), 58);    /* above the help (dash_help) */
+    (void)H;
+    switch (D.tab) {
+    case 0:
+        rows_video(&l);
+        opt_bool(&l, S_SHOW_FPS, "showfps", false, false);
+        opt_bool(&l, S_VSYNC, "vsync", true, false);
+        {
+            /* the limit when this game's frame rate is unlocked (Mods & patches) */
+            static const char *const mv[] = {"refresh", "60", "90", "120", "144", "240", "0"};
+            const char *mn[] = {T(S_MAXFPS_REFRESH), "60 fps", "90 fps", "120 fps", "144 fps", "240 fps",
+                                T(S_MAXFPS_NONE)};
+            opt_choice(&l, S_MAXFPS, "maxfps", mv, mn, 7, "refresh");
+        }
+        break;
+    case 1: {
+        /* the sound: a game mixed louder or quieter than the others has its
+         * own volume (#336) */
         static const char *av[] = {"stereo", "5.1"};
         const char *an[] = {T(S_STEREO), T(S_SURROUND51)};
         opt_choice(&l, S_AUDIO_OUTPUT, "audio", av, an, 2, "stereo");
+        opt_int(&l, S_VOLUME, "volume", 0, 100, 5, 100, "%");
+        opt_bool(&l, S_HRTF, "hrtf", true, false);
+        opt_bool(&l, S_MUTE_BG, "mutebg", true, false);
+        break;
     }
-    opt_int(&l, S_VOLUME, "volume", 0, 100, 5, 100, "%");
-    opt_bool(&l, S_HRTF, "hrtf", true, false);
-    opt_bool(&l, S_MUTE_BG, "mutebg", true, false);
-    list_heading(&l, T(S_SYSTEM));
-    rows_language(&l);
-    opt_videoflag(&l, S_WIDESCREEN, 0x10000);
-    rows_pal(&l);
-    rows_ram(&l);
-    if (!nc_io_title_device_mode(D.cur->g.title_id, D.cur->g.title)) {
-        /* the disc's speed (devtime=): the console drive's, or as fast as
-         * the PC reads; a title that needs the drive's own always has it,
-         * and no choice (native/kernel/io.c) */
-        static const char *const dv[] = {"2", "0"};
-        const char *dn[] = {T(S_DISC_CONSOLE), T(S_DISC_FAST)};
-        opt_choice(&l, S_DISC_SPEED, "devtime", dv, dn, 2, "2");
-    }
-    {
-        static const char *const sv[] = {"hybrid", "async", "sync"};
-        const char *sn[] = {T(S_SHADERS_HYBRID), T(S_SHADERS_ASYNC), T(S_SHADERS_SYNC)};
-        opt_choice(&l, S_SHADERS_MODE, "shaders", sv, sn, 3, "hybrid");
-    }
-    cache_rows(&l);
-    if (list_row(&l, T(S_RESET_GAME), NULL, NULL)) {
-        dash_ask(T(S_RESET_GAME), reset_game);
-    }
-    if (list_selected(&l)) {
-        dash_help(T(S_H_RESET_GAME), HELP_NOW);
+    default:
+        rows_language(&l);
+        opt_videoflag(&l, S_WIDESCREEN, 0x10000);
+        rows_pal(&l);
+        rows_ram(&l);
+        if (!nc_io_title_device_mode(D.cur->g.title_id, D.cur->g.title)) {
+            /* the disc's speed (devtime=): the console drive's, or as fast
+             * as the PC reads; a title that needs the drive's own always has
+             * it, and no choice (native/kernel/io.c) */
+            static const char *const dv[] = {"2", "0"};
+            const char *dn[] = {T(S_DISC_CONSOLE), T(S_DISC_FAST)};
+            opt_choice(&l, S_DISC_SPEED, "devtime", dv, dn, 2, "2");
+        }
+        {
+            static const char *const sv[] = {"hybrid", "async", "sync"};
+            const char *sn[] = {T(S_SHADERS_HYBRID), T(S_SHADERS_ASYNC), T(S_SHADERS_SYNC)};
+            opt_choice(&l, S_SHADERS_MODE, "shaders", sv, sn, 3, "hybrid");
+        }
+        /* the game's caches and its settings' reset at the end */
+        cache_rows(&l);
+        if (list_row(&l, T(S_RESET_GAME), NULL, NULL)) {
+            dash_ask(T(S_RESET_GAME), reset_game);
+        }
+        if (list_selected(&l)) {
+            dash_help(T(S_H_RESET_GAME), HELP_NOW);
+        }
+        break;
     }
     list_end(&l);
     dash_help_draw();   /* the selected row's, under the list */

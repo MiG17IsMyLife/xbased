@@ -11,6 +11,13 @@ folder beside the repository:
   build/       build trees
 ```
 
+The shader presets (the CRT filter's and the video signal's, `shaders/`) run
+through librashader, a library loaded at run time from beside the executable;
+the build copies it there from `deps/librashader`. On Windows
+`tools/fetch_deps.sh` downloads its release's DLL. No Linux build of it is
+published: `tools/fetch_deps.sh` builds it from source when Rust's `cargo` is
+installed (https://rustup.rs), and without it the build simply has no presets.
+
 The executable is built from the `xbased` target and named `xbased`.
 
 ## Windows (x64)

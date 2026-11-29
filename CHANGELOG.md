@@ -1,5 +1,37 @@
 # xbased changelog
 
+## 1.2.19 (2026-11)
+
+### New
+- The CRT filter has RetroArch's shaders too, run through librashader:
+  CRT Guest Advanced, CRT Lottes and CRT Geom, and Blur Busters' CRT beam
+  simulator (#463). The beam simulator draws each frame over 2 to 4
+  refreshes the way a tube's beam scans it, for a CRT's motion clarity, so it
+  needs a display at 120, 180 or 240 Hz (or full screen at a multiple of
+  60 Hz) with G-Sync and FreeSync off; elsewhere it's greyed out and can't be
+  chosen. Your own `.slangp` presets put in the `shaders` folder show up at
+  the end of the list. These shaders scale the picture to the screen
+  themselves, so Upscaling, Downsampling and FXAA are greyed out while one is
+  on.
+- Video signal, a new option: NTSC composite, NTSC S-Video, PAL composite or
+  RF, the analog cable's look alone or under any CRT filter (#463).
+- A game's own settings have the same tabs as the global ones, Video, Audio
+  and System, turned with LB and RB, from the game's page and from the
+  in-game menu. Its cache rows and the reset are at the end of System.
+
+### Fixes
+- Area 51: the HUD and the pause menu were missing (#471, #207). The game
+  draws them over its scene in the frame buffer, then binds its scene target
+  again before presenting, and the emulator showed that target instead of
+  the frame buffer.
+- SeaBlade: the menus' text was hidden under their background video (#456).
+  The video plays on the console's video overlay, which only shows through
+  where the menu's picture has its key colour, and the emulator laid it over
+  the whole picture.
+- Letters and other 2D pictures had a thin second line beside them at
+  internal resolutions above 1x (Area 51's HUD and menus at 6x and others).
+  They now read their textures at the console's own pixels.
+
 ## 1.2.18 (2026-11)
 
 ### New

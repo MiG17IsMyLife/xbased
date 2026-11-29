@@ -39,6 +39,7 @@
 #include "hw/xbox/hle/vk/compat.h"
 #include "hw/xbox/hle/vk/display.h"
 #include "hw/xbox/hle/vk/quirks.h"
+#include "hw/xbox/hle/vk/slang.h"
 #include "hw/xbox/hle/vk/swapchain.h"
 
 /* the pictures a player keeps (screenshots, savestates' thumbnails) as JPEG:
@@ -65,7 +66,7 @@ enum { SET_WINDOW, SET_FXAA, SET_EASU, SET_OSD, SET_DOWN, PS_SETS };  /* a frame
 #define PS_RAMP 1024            /* a frame's share of the ramp buffer (768 used) */
 
 /* the window's pipelines, then those into images of ours (R8G8B8A8) */
-enum { P_BILINEAR, P_AREA, P_RCAS, P_CRT, P_OSD, P_KDOWN, P_KUP, P_FXAA, P_EASU, P_DOWN, P_COUNT };
+enum { P_BILINEAR, P_AREA, P_RCAS, P_CRT, P_OSD, P_KDOWN, P_KUP, P_FXAA, P_EASU, P_DOWN, P_SLIN, P_COUNT };
 
 /* An image of ours a pass draws into and the window's pass samples. */
 typedef struct PsImg {
@@ -237,23 +238,36 @@ static const char k_fs_area[] =
 /* Downsampling (into an image of ours, no ramp yet): each pixel the mean of
  * the extra.xy frame pixels it covers, up to 16 a side (8x down to 1x: 8),
  * each weighted by how much of it it covers. */
+#define K_BOX_MEAN \
+    "vec3 box_mean() {\n" \
+    "  vec2 size = vec2(textureSize(u_tex, 0));\n" \
+    "  vec2 r = clamp(pc.extra.xy, vec2(1.0), vec2(16.0));\n" \
+    "  vec2 lo = v_uv * size - 0.5 * r, hi = lo + r;\n" \
+    "  ivec2 i0 = ivec2(floor(lo)), i1 = ivec2(ceil(hi)) - 1, top = ivec2(size) - 1;\n" \
+    "  vec3 sum = vec3(0.0);\n" \
+    "  float wsum = 0.0;\n" \
+    "  for (int y = i0.y; y <= i1.y; y++) {\n" \
+    "    float wy = min(hi.y, float(y + 1)) - max(lo.y, float(y));\n" \
+    "    for (int x = i0.x; x <= i1.x; x++) {\n" \
+    "      float w = (min(hi.x, float(x + 1)) - max(lo.x, float(x))) * wy;\n" \
+    "      sum += w * texelFetch(u_tex, clamp(ivec2(x, y), ivec2(0), top), 0).rgb;\n" \
+    "      wsum += w;\n" \
+    "    }\n" \
+    "  }\n" \
+    "  return sum / wsum;\n" \
+    "}\n"
 static const char k_fs_down[] =
+    K_BOX_MEAN
     "void main() {\n"
-    "  vec2 size = vec2(textureSize(u_tex, 0));\n"
-    "  vec2 r = clamp(pc.extra.xy, vec2(1.0), vec2(16.0));\n"
-    "  vec2 lo = v_uv * size - 0.5 * r, hi = lo + r;\n"
-    "  ivec2 i0 = ivec2(floor(lo)), i1 = ivec2(ceil(hi)) - 1, top = ivec2(size) - 1;\n"
-    "  vec3 sum = vec3(0.0);\n"
-    "  float wsum = 0.0;\n"
-    "  for (int y = i0.y; y <= i1.y; y++) {\n"
-    "    float wy = min(hi.y, float(y + 1)) - max(lo.y, float(y));\n"
-    "    for (int x = i0.x; x <= i1.x; x++) {\n"
-    "      float w = (min(hi.x, float(x + 1)) - max(lo.x, float(x))) * wy;\n"
-    "      sum += w * texelFetch(u_tex, clamp(ivec2(x, y), ivec2(0), top), 0).rgb;\n"
-    "      wsum += w;\n"
-    "    }\n"
-    "  }\n"
-    "  o = vec4(sum / wsum, 1.0);\n"
+    "  o = vec4(box_mean(), 1.0);\n"
+    "}\n";
+/* The presets' input (hle_present_set_presets): the frame's part in sight
+ * at the console's resolution, as downsampling's, through the display's
+ * ramp (the presets draw the window's picture themselves). */
+static const char k_fs_slin[] =
+    K_BOX_MEAN
+    "void main() {\n"
+    "  o = ramp(box_mean());\n"
     "}\n";
 /* A CRT's look (hle_present_set_crt): the frame's lines as scanlines (a
  * gaussian beam across each source line, wider where brighter), a phosphor
@@ -720,13 +734,15 @@ static bool init(void)
     }
     g_ps.vs = module(HLE_SHADER_VERTEX, k_vs, "");
     static const char *const body[P_COUNT] = { k_fs_bilinear, k_fs_area, k_fs_rcas, k_fs_crt, k_fs_osd,
-                                               k_fs_kdown, k_fs_kup, k_fs_fxaa, k_fs_easu, k_fs_down };
+                                               k_fs_kdown, k_fs_kup, k_fs_fxaa, k_fs_easu, k_fs_down,
+                                               k_fs_slin };
     for (unsigned i = 0; i < P_COUNT; i++) {
         g_ps.fs[i] = module(HLE_SHADER_FRAGMENT, k_fs_head, body[i]);
     }
     g_ps.pipe[P_FXAA] = pipeline(g_ps.fs[P_FXAA], VK_FORMAT_R8G8B8A8_UNORM);
     g_ps.pipe[P_EASU] = pipeline(g_ps.fs[P_EASU], VK_FORMAT_R8G8B8A8_UNORM);
     g_ps.pipe[P_DOWN] = pipeline(g_ps.fs[P_DOWN], VK_FORMAT_R8G8B8A8_UNORM);
+    g_ps.pipe[P_SLIN] = pipeline(g_ps.fs[P_SLIN], VK_FORMAT_R8G8B8A8_UNORM);
     hle_log("xbased-hle-back", "present: ready (shaders: bilinear %d, averaging %d, FSR %d, FXAA %d)",
             g_ps.fs[P_BILINEAR] != VK_NULL_HANDLE, g_ps.fs[P_AREA] != VK_NULL_HANDLE,
             g_ps.fs[P_RCAS] != VK_NULL_HANDLE && g_ps.pipe[P_EASU] != VK_NULL_HANDLE,
@@ -984,6 +1000,210 @@ void hle_present_set_vsync(bool on)
 void hle_present_set_crt(int kind)
 {
     g_crt = kind < 0 ? 0 : kind > 3 ? 3 : kind;
+}
+
+/* ---- RetroArch slang presets (vk/slang.h) ---- */
+
+enum { SL_SIG, SL_TUBE, SL_N };     /* the video signal's preset, then the tube's */
+
+/* The presets asked for (any thread), built on a thread of their own and
+ * taken up by the window's thread at its next refresh: under lock, but run,
+ * have and the images (the window's thread's). */
+static struct {
+    pthread_mutex_t lock;
+    char want[SL_N][512];       /* "" none */
+    uint32_t want_gen, have_gen;
+    /* the builder's: what it was given (make: a slot to build again) and
+     * what came of it (done) */
+    bool building, done;
+    char job[SL_N][512];
+    bool make[SL_N];
+    uint32_t job_gen;
+    HleSlang *ready[SL_N];
+    char why[SL_N][256];
+    /* hle_present_presets_state's */
+    int state;
+    char state_why[300];
+    uint32_t seq;
+    /* the window's thread's: the chains running and what they were made of */
+    HleSlang *run[SL_N];
+    char have[SL_N][512];
+    uint32_t nsub;              /* the refreshes a frame (hle_present_set_subframes) */
+    uint32_t sub, cur_nsub;     /* this refresh's subframe, of */
+    uint64_t sub_serial;        /* the frame the first was of */
+    PsImg in, mid;              /* the console's lines through the ramp; the signal's at the place's width */
+    uint64_t frames;            /* frames shown through them (the shaders' FrameCount) */
+} g_sl = { .lock = PTHREAD_MUTEX_INITIALIZER, .nsub = 1, .sub = 1, .cur_nsub = 1 };
+
+void hle_present_set_presets(const char *sig, const char *crt)
+{
+    const char *p[SL_N] = { sig ? sig : "", crt ? crt : "" };
+    pthread_mutex_lock(&g_sl.lock);
+    bool changed = false;
+    for (unsigned i = 0; i < SL_N; i++) {
+        if (strcmp(g_sl.want[i], p[i]) != 0) {
+            snprintf(g_sl.want[i], sizeof(g_sl.want[i]), "%s", p[i]);
+            changed = true;
+        }
+    }
+    if (changed) {
+        g_sl.want_gen++;
+        if (g_sl.state < 0) {
+            g_sl.state = 0;     /* a new ask: its outcome to come */
+        }
+    }
+    pthread_mutex_unlock(&g_sl.lock);
+}
+
+int hle_present_presets_state(char *why, size_t n, uint32_t *seq)
+{
+    pthread_mutex_lock(&g_sl.lock);
+    const int st = g_sl.state;
+    if (why && n) {
+        snprintf(why, n, "%s", g_sl.state_why);
+    }
+    if (seq) {
+        *seq = g_sl.seq;
+    }
+    pthread_mutex_unlock(&g_sl.lock);
+    return st;
+}
+
+void hle_present_set_subframes(uint32_t n)
+{
+    __atomic_store_n(&g_sl.nsub, n >= 1 && n <= 8 ? n : 1, __ATOMIC_RELAXED);
+}
+
+/* This refresh's subframe: the first with a new frame, then on in turn (a
+ * frame shown for two vblanks scanned twice, as a tube does). */
+static void sl_subframe(void)
+{
+    const uint32_t n = __atomic_load_n(&g_sl.nsub, __ATOMIC_RELAXED);
+    if (n <= 1) {
+        g_sl.sub = 1;
+    } else if (g_ps.serial != g_sl.sub_serial) {
+        g_sl.sub_serial = g_ps.serial;
+        g_sl.sub = 1;
+    } else {
+        g_sl.sub = g_sl.sub % n + 1;
+    }
+    g_sl.cur_nsub = n;
+}
+
+/* The builder: each preset of the job made (its shaders compiled, its
+ * textures loaded: a while for the larger ones), handed back as done. */
+static void *sl_build(void *arg)
+{
+    (void)arg;
+    pthread_mutex_lock(&g_sl.lock);
+    char job[SL_N][512];
+    bool make[SL_N];
+    memcpy(job, g_sl.job, sizeof(job));
+    memcpy(make, g_sl.make, sizeof(make));
+    pthread_mutex_unlock(&g_sl.lock);
+    HleSlang *r[SL_N] = { NULL };
+    char why[SL_N][256];
+    for (unsigned i = 0; i < SL_N; i++) {
+        why[i][0] = 0;
+        if (make[i] && job[i][0]) {
+            const int64_t t0 = hle_now_ns();
+            r[i] = hle_slang_new(job[i], why[i], sizeof(why[i]));
+            if (r[i]) {
+                hle_log("xbased-hle-back", "shader presets: %s ready (%lld ms)", job[i],
+                        (long long)((hle_now_ns() - t0) / 1000000));
+            } else {
+                hle_log("xbased-hle-back", "shader presets: %s: %s", job[i], why[i]);
+            }
+        }
+    }
+    pthread_mutex_lock(&g_sl.lock);
+    memcpy(g_sl.ready, r, sizeof(r));
+    memcpy(g_sl.why, why, sizeof(why));
+    g_sl.done = true;
+    pthread_mutex_unlock(&g_sl.lock);
+    return NULL;
+}
+
+/* A build's outcome or a new ask, for the next refresh. */
+static bool sl_pending(void)
+{
+    return __atomic_load_n(&g_sl.done, __ATOMIC_RELAXED) ||
+           __atomic_load_n(&g_sl.want_gen, __ATOMIC_RELAXED) != __atomic_load_n(&g_sl.have_gen, __ATOMIC_RELAXED);
+}
+
+static bool wait_value(uint64_t v);
+
+/* The window's thread, each refresh: a build done taken up (the chains it
+ * replaces freed once the GPU is done with them), a new ask handed to a
+ * builder. */
+static void sl_sync(void)
+{
+    if (!sl_pending()) {
+        return;
+    }
+    pthread_mutex_lock(&g_sl.lock);
+    if (g_sl.done) {
+        HleSlang *old[SL_N] = { NULL };
+        bool waited = false;
+        for (unsigned i = 0; i < SL_N; i++) {
+            if (!g_sl.make[i]) {
+                continue;
+            }
+            old[i] = g_sl.run[i];
+            g_sl.run[i] = g_sl.ready[i];
+            g_sl.ready[i] = NULL;
+            snprintf(g_sl.have[i], sizeof(g_sl.have[i]), "%s", g_sl.job[i]);
+        }
+        g_sl.have_gen = g_sl.job_gen;
+        g_sl.done = g_sl.building = false;
+        /* the state: each preset asked for running, or why one isn't */
+        int st = 1;
+        g_sl.state_why[0] = 0;
+        bool any = false;
+        for (unsigned i = 0; i < SL_N; i++) {
+            any = any || g_sl.have[i][0];
+            if (g_sl.have[i][0] && !g_sl.run[i]) {
+                st = -1;
+                const char *name = strrchr(g_sl.have[i], '/');
+                const char *name2 = strrchr(g_sl.have[i], '\\');
+                name = name2 > name ? name2 : name;
+                snprintf(g_sl.state_why, sizeof(g_sl.state_why), "%s: %s", name ? name + 1 : g_sl.have[i],
+                         g_sl.why[i][0] ? g_sl.why[i] : "not made");
+            }
+        }
+        g_sl.state = any ? st : 0;
+        g_sl.seq++;
+        pthread_mutex_unlock(&g_sl.lock);
+        for (unsigned i = 0; i < SL_N; i++) {
+            if (old[i]) {
+                if (!waited) {
+                    wait_value(g_ps.submitted);
+                    waited = true;
+                }
+                hle_slang_free(old[i]);
+            }
+        }
+        pthread_mutex_lock(&g_sl.lock);
+    }
+    if (!g_sl.building && g_sl.want_gen != g_sl.have_gen) {
+        bool any = false;
+        for (unsigned i = 0; i < SL_N; i++) {
+            snprintf(g_sl.job[i], sizeof(g_sl.job[i]), "%s", g_sl.want[i]);
+            g_sl.make[i] = strcmp(g_sl.want[i], g_sl.have[i]) != 0;
+            any = any || g_sl.make[i];
+        }
+        g_sl.job_gen = g_sl.want_gen;
+        if (!any) {
+            g_sl.have_gen = g_sl.job_gen;   /* back to what runs: nothing to make */
+        } else {
+            g_sl.building = true;
+            g_sl.state = 0;
+            g_sl.seq++;
+            HleThread th;
+            hle_thread_create(&th, "hle-presets", sl_build, NULL, HLE_THREAD_DETACHED);
+        }
+    }
+    pthread_mutex_unlock(&g_sl.lock);
 }
 
 void hle_present_shot(const char *path)
@@ -1248,6 +1468,9 @@ bool hle_present_unchanged(HleWindow *win, uint64_t key)
         have_sc = g_rm.sh->src[g_rm.slot].vsync == (g_vsync ? 1u : 0u);
     }
 #endif
+    if (sl_pending() || (g_sl.run[SL_TUBE] && __atomic_load_n(&g_sl.nsub, __ATOMIC_RELAXED) > 1)) {
+        return false;   /* a preset to take up, or the tube's refreshes each presented */
+    }
     if (ov_new() || g_ps.shot_want || !g_ps.shown || !win || win != g_ps.win || g_ps.stale || !have_sc ||
         key != g_ps.shown_key || ww != g_ps.wsize.width || wh != g_ps.wsize.height ||
         hle_disp_gamma_seq() != g_ps.ramp_gen) {
@@ -1942,16 +2165,40 @@ static void quad_clipped(VkCommandBuffer cb, PsFrame *f, unsigned set, VkPipelin
     T.vkCmdDraw(cb, 4, 1, 0, 0);
 }
 
-static void rendering(VkCommandBuffer cb, VkImageView v, uint32_t w, uint32_t h, bool clear)
+static void rendering_op(VkCommandBuffer cb, VkImageView v, uint32_t w, uint32_t h, VkAttachmentLoadOp op)
 {
     VkRenderingAttachmentInfo ca = {
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = v,
-        .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        .loadOp = clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+        .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .loadOp = op,
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .clearValue = { .color = { { 0, 0, 0, 1 } } } };
     VkRenderingInfo ri = { .sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = { { 0, 0 }, { w, h } },
                            .layerCount = 1, .colorAttachmentCount = 1, .pColorAttachments = &ca };
     T.vkCmdBeginRendering(cb, &ri);
+}
+
+static void rendering(VkCommandBuffer cb, VkImageView v, uint32_t w, uint32_t h, bool clear)
+{
+    rendering_op(cb, v, w, h, clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_DONT_CARE);
+}
+
+/* A pass of pipeline p over image t from src, its quad at rect (clip
+ * space: past t's edges, a part of src) (extra: the shader's pc.extra); t
+ * is read after it (sampled, or copied: all later commands). */
+static void img_pass_rect(VkCommandBuffer cb, PsFrame *f, VkDescriptorSet ds, PsImg *t, VkPipeline p,
+                          VkImageView src, const float rect[4], const float extra[4])
+{
+    barrier(cb, t->img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    rendering(cb, t->view, t->w, t->h, false);
+    float pc[8];
+    memcpy(pc, rect, 4 * sizeof(float));
+    memcpy(pc + 4, extra, 4 * sizeof(float));
+    quad_ds(cb, f, ds, p, src, pc, t->w, t->h);
+    T.vkCmdEndRendering(cb);
+    barrier(cb, t->img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+            VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT);
 }
 
 /* A pass of pipeline p over all of image t from src (extra: the shader's
@@ -1970,6 +2217,66 @@ static void img_pass_ds(VkCommandBuffer cb, PsFrame *f, VkDescriptorSet ds, PsIm
     barrier(cb, t->img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+}
+
+/* The presets' input (g_sl.in): the frame's part in sight (vx, vy: its half
+ * sizes in the window's clip space, the place sx, sy cut to the clip and
+ * the window) at the console's resolution through the ramp, from src (the
+ * frame, or FXAA's of it); then the signal's preset over it into g_sl.mid
+ * at the place's width (mw). *out: what the tube's preset (or the window's
+ * pass) takes. False: no input (the presets not used this refresh). */
+static bool sl_input(VkCommandBuffer cb, PsFrame *f, VkImageView src, float sx, float sy, float vx, float vy,
+                     uint32_t mw, HleSlangImg *out)
+{
+    const uint32_t scale = g_hle_rscale >= 1.0f ? (uint32_t)g_hle_rscale : 1u;
+    const float fu = vx / sx, fv = vy / sy;     /* the part in sight, of the frame's width and height */
+    uint32_t w = (uint32_t)((float)(g_ps.f.w / scale) * fu + 0.5f), h = (uint32_t)((float)(g_ps.f.h / scale) * fv + 0.5f);
+    w = w ? w : 1;
+    h = h ? h : 1;
+    if (!g_ps.pipe[P_SLIN] || !img_target(&g_sl.in, w, h, VK_FORMAT_R8G8B8A8_UNORM, "shader presets' input")) {
+        return false;
+    }
+    /* the quad past the image's edges by the part out of sight */
+    const float rect[4] = { -1.0f / fu, -1.0f / fv, 1.0f / fu, 1.0f / fv };
+    const float extra[4] = { (float)g_ps.f.w * fu / (float)w, (float)g_ps.f.h * fv / (float)h, 0.0f, 0.0f };
+    img_pass_rect(cb, f, f->set[SET_DOWN], &g_sl.in, g_ps.pipe[P_SLIN], src, rect, extra);
+    *out = (HleSlangImg){ g_sl.in.img, VK_FORMAT_R8G8B8A8_UNORM, w, h };
+    if (!g_sl.run[SL_SIG]) {
+        return true;
+    }
+    mw = mw < w ? w : mw > 8192 ? 8192 : mw;
+    if (!img_target(&g_sl.mid, mw, h, VK_FORMAT_R8G8B8A8_UNORM, "video signal")) {
+        return true;
+    }
+    barrier(cb, g_sl.mid.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    const HleSlangImg mo = { g_sl.mid.img, VK_FORMAT_R8G8B8A8_UNORM, mw, h };
+    const float vp[4] = { 0.0f, 0.0f, (float)mw, (float)h };
+    if (hle_slang_frame(g_sl.run[SL_SIG], cb, g_sl.frames, out, &mo, vp, 1, 1, 60.0f)) {
+        barrier(cb, g_sl.mid.img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT);
+        *out = mo;
+    }
+    return true;
+}
+
+/* The pictures' path through the presets, logged when it changes. */
+static void sl_log(const HleSlangImg *in, const HleSlangImg *src, const float vp[4])
+{
+    static uint32_t s[8];
+    const uint32_t now[8] = { in->w, in->h, src->w, src->h, (uint32_t)vp[0], (uint32_t)vp[1], (uint32_t)vp[2],
+                              (uint32_t)vp[3] };
+    if (!memcmp(s, now, sizeof(s))) {
+        return;
+    }
+    memcpy(s, now, sizeof(s));
+    hle_log("xbased-hle-back", "present: shader presets: the frame's %ux%u in sight as %ux%u%s%s, %s %ux%u at %u,%u",
+            g_ps.f.w, g_ps.f.h, in->w, in->h, g_sl.run[SL_SIG] ? ", the signal's " : "",
+            g_sl.run[SL_SIG] ? (src->w == in->w ? "(none)" : "at the place's width") : "",
+            g_sl.run[SL_TUBE] ? "the tube's into" : "the window's pass into", (uint32_t)vp[2], (uint32_t)vp[3],
+            (uint32_t)vp[0], (uint32_t)vp[1]);
 }
 
 static void img_pass(VkCommandBuffer cb, PsFrame *f, unsigned set, PsImg *t, VkPipeline p, VkImageView src,
@@ -2751,6 +3058,21 @@ static void remote_end(VkCommandBuffer cb, PsFrame *f, VkImage dst, bool shot, u
 void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, int down, uint64_t key)
 {
     g_ps.shown = false;
+    /* the presets (hle_present_set_presets): the tube's scales the picture
+     * into its place itself, from the console's lines (no FXAA, FSR,
+     * downsampling or built-in CRT filter); the signal's alone goes on
+     * through the window's pass as the frame would */
+    sl_sync();
+    HleSlang *const tube = g_ps.have ? g_sl.run[SL_TUBE] : NULL;
+    const bool presets = g_ps.have && (g_sl.run[SL_SIG] || tube) && g_ps.pipe[P_SLIN];
+    if (tube) {
+        fxaa = false;
+        upscale = HLE_UPSCALE_BILINEAR;
+    }
+    if (presets) {
+        down = 0;
+    }
+    const int crt = tube ? 0 : g_crt;
     PsFrame *f = &g_ps.fr[g_ps.cur];
     const uint32_t ww = g_ps.wsize.width, wh = g_ps.wsize.height, iw = g_ps.ext.width, ih = g_ps.ext.height;
     uint8_t rgb[3][256];
@@ -2794,10 +3116,24 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, i
             g_ps.pipe[P_FXAA] = VK_NULL_HANDLE;     /* no image for it: FXAA off */
         }
     }
+    /* the presets' input: the part in sight at the console's lines (the
+     * signal's preset over it), which goes on as the frame, at its place cut
+     * to what's in sight */
+    HleSlangImg sl_src = { 0 };
+    bool sl = false;
+    if (presets) {
+        const float vx = fminf(fminf(sx, g_clip_x), 1.0f), vy = fminf(fminf(sy, g_clip_y), 1.0f);
+        sl = sl_input(cb, f, src, sx, sy, vx, vy, (uint32_t)(vx * (float)iw + 0.5f), &sl_src);
+        if (sl) {
+            src = sl_src.img == g_sl.mid.img ? g_sl.mid.view : g_sl.in.view;
+            sx = vx;
+            sy = vy;
+        }
+    }
     /* downsampling: a frame at a render scale above `down` averaged into
      * an image at the console's resolution times it, which goes on as the
      * frame (a new frame, FXAA's or not, or a new size: made again) */
-    uint32_t fw = g_ps.f.w, fh = g_ps.f.h, dw = 0, dh = 0;
+    uint32_t fw = sl ? sl_src.w : g_ps.f.w, fh = sl ? sl_src.h : g_ps.f.h, dw = 0, dh = 0;
     const int scale = (int)g_hle_rscale;       /* the scale its slots were made at */
     if (g_ps.have && down > 0 && scale > down && g_ps.pipe[P_DOWN]) {
         dw = g_ps.f.w * (uint32_t)down / (uint32_t)scale;
@@ -2823,7 +3159,7 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, i
     const float vw = sx * (float)ww, vh = sy * (float)wh;
     const float rx = g_ps.have ? (float)fw / vw : 1.0f, ry = g_ps.have ? (float)fh / vh : 1.0f;
     const bool area = (rx > 1.01f || ry > 1.01f) && average && g_ps.pipe[P_AREA];
-    bool fsr = g_ps.have && !area && !g_crt && (rx < 0.99f || ry < 0.99f) && upscale == HLE_UPSCALE_FSR &&
+    bool fsr = g_ps.have && !area && !crt && (rx < 0.99f || ry < 0.99f) && upscale == HLE_UPSCALE_FSR &&
                g_ps.pipe[P_EASU] && g_ps.pipe[P_RCAS];
     if (fsr && !img_target(&g_ps.up, (uint32_t)(vw + 0.5f), (uint32_t)(vh + 0.5f), VK_FORMAT_R8G8B8A8_UNORM, "FSR")) {
         g_ps.pipe[P_EASU] = VK_NULL_HANDLE;         /* no image for it: bilinear */
@@ -2849,10 +3185,10 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, i
         pc[4] = 0.8705506f;                 /* sharpness 0.2 stops: 2^-0.2 (FsrRcasCon, AMD's sample's) */
         from = g_ps.up.view;
     }
-    if (g_crt && g_ps.pipe[P_CRT]) {
+    if (crt && g_ps.pipe[P_CRT]) {
         p = P_CRT;
-        pc[4] = (float)g_crt;
-        pc[5] = (float)(dw ? down : hle_host_render_scale());   /* the console's lines: the frame's over it */
+        pc[4] = (float)crt;
+        pc[5] = sl ? 1.0f : (float)(dw ? down : hle_host_render_scale());   /* the console's lines: the frame's over it */
         from = src;
     }
     /* the overlay: its textures first, the picture as one under a cover */
@@ -2887,11 +3223,28 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, i
     barrier(cb, dst, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, 0, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
             VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-    rendering(cb, g_ps.view[g_ps.idx], iw, ih, true);
+    /* the tube's preset into the window's image, over the part in sight
+     * (the rest it clears to black), before the rendering the rest draws in */
+    bool tube_drawn = false;
+    float tvp[4] = { 0 };
+    if (sl && tube && !cover) {
+        const uint32_t x0 = (uint32_t)((1.0f - sx) * 0.5f * (float)iw + 0.5f);
+        const uint32_t y0 = (uint32_t)((1.0f - sy) * 0.5f * (float)ih + 0.5f);
+        tvp[0] = (float)x0;
+        tvp[1] = (float)y0;
+        tvp[2] = (float)(iw > 2 * x0 ? iw - 2 * x0 : 1);
+        tvp[3] = (float)(ih > 2 * y0 ? ih - 2 * y0 : 1);
+        const HleSlangImg out = { dst, g_ps.fmt, iw, ih };
+        sl_subframe();
+        tube_drawn = hle_slang_frame(tube, cb, g_sl.frames, &sl_src, &out, tvp, g_sl.sub, g_sl.cur_nsub, 60.0f);
+    }
+    rendering_op(cb, g_ps.view[g_ps.idx], iw, ih, tube_drawn ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR);
     if (g_ps.have && !cover) {
-        g_smp_near = p == P_BILINEAR && upscale == HLE_UPSCALE_NEAREST;
-        quad_clipped(cb, f, SET_WINDOW, g_ps.pipe[p], from, pc, iw, ih);
-        g_smp_near = false;
+        if (!tube_drawn) {
+            g_smp_near = p == P_BILINEAR && upscale == HLE_UPSCALE_NEAREST;
+            quad_clipped(cb, f, SET_WINDOW, g_ps.pipe[p], from, pc, iw, ih);
+            g_smp_near = false;
+        }
         if (g_osd > 0 && g_ps.pipe[P_OSD]) {
             /* top left, 4 digits each 0.022 of the window's height wide */
             const float dh = 0.045f, dw = dh * 0.62f * (float)wh / (float)ww;
@@ -2904,7 +3257,21 @@ void hle_present_end(float sx, float sy, bool fxaa, int upscale, bool average, i
             float oc[8] = { 0.98f - 3 * dw * 2, -0.97f, 0.98f, -0.97f + dh * 2, 0, 1, 0, 0 };
             quad(cb, f, SET_OSD, g_ps.pipe[P_OSD], src, oc, iw, ih);
         }
-        log_path(p, fxaa_done, dw, dh, (uint32_t)(vw + 0.5f), (uint32_t)(vh + 0.5f));
+        if (sl) {
+            const HleSlangImg in = { g_sl.in.img, VK_FORMAT_R8G8B8A8_UNORM, g_sl.in.w, g_sl.in.h };
+            if (!tube_drawn) {
+                tvp[0] = (1.0f - sx) * 0.5f * (float)iw;
+                tvp[1] = (1.0f - sy) * 0.5f * (float)ih;
+                tvp[2] = sx * (float)iw;
+                tvp[3] = sy * (float)ih;
+            }
+            sl_log(&in, &sl_src, tvp);
+            if (!tube_drawn || g_sl.cur_nsub <= 1 || g_sl.sub == g_sl.cur_nsub) {
+                g_sl.frames++;      /* the shaders' FrameCount: a frame's last subframe done */
+            }
+        } else {
+            log_path(p, fxaa_done, dw, dh, (uint32_t)(vw + 0.5f), (uint32_t)(vh + 0.5f));
+        }
     }
     if (ov) {
         ov_draw(cb, f, iw, ih, scene_ok);

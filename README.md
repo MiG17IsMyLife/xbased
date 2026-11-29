@@ -48,8 +48,8 @@ No BIOS, MCPX ROM or hard-disk image is needed.
 
 | Platform | File | |
 |---|---|---|
-| **Windows** 10/11 (x64) | `xbased-1.2.18-windows-x64.zip` | Unzip anywhere and run `xbased.exe`. Portable: everything stays in its folder. |
-| **Linux** (x86-64) | `xbased-1.2.18-x86_64.AppImage` | `chmod +x` it and run. Ubuntu 22.04 or newer, or any distribution of the same age. |
+| **Windows** 10/11 (x64) | `xbased-1.2.19-windows-x64.zip` | Unzip anywhere and run `xbased.exe`. Portable: everything stays in its folder. |
+| **Linux** (x86-64) | `xbased-1.2.19-x86_64.AppImage` | `chmod +x` it and run. Ubuntu 22.04 or newer, or any distribution of the same age. |
 
 Get them from **[Releases](https://github.com/crazyriddler/xbased/releases/latest)**.
 
@@ -122,7 +122,12 @@ xbased doesn't include any copyrighted Xbox software.
 - **Upscaling**: bilinear or AMD FSR 1.
 - **Downsampling**: the high-resolution picture averaged back to the console's own
   resolution (or 2x, 4x) for smooth edges with the original look.
-- **CRT filters**: soft scanlines, a classic TV, an arcade monitor.
+- **CRT filters**: soft scanlines, a classic TV, an arcade monitor, and
+  RetroArch's CRT Guest Advanced, Lottes and Geom shaders, plus Blur Busters'
+  CRT beam simulator on 120, 180 or 240 Hz displays. Your own `.slangp`
+  presets work too ([shaders/README.md](shaders/README.md)).
+- **Video signal**: NTSC composite, S-Video, PAL composite or RF, alone or
+  under any CRT filter.
 - Every setting **global or per game**.
 
 </td>
@@ -298,6 +303,14 @@ steps, the packages and the options are in [BUILDING.md](BUILDING.md).
 - **[hakuX](https://github.com/rfandango/hakuX)**, the emulator xbased started from.
 - Box art from the [libretro-thumbnails](https://github.com/libretro-thumbnails)
   project. Interface font: Play (SIL Open Font License).
+- Shader presets: [librashader](https://github.com/SnowflakePowered/librashader)
+  (MPL-2.0) runs them; they're from libretro's
+  [slang-shaders](https://github.com/libretro/slang-shaders): CRT Guest
+  Advanced and its NTSC and PAL signal passes by guest(r) (with Dr. Venom and
+  Azurfel), CRT Lottes by Timothy Lottes, CRT Geom by cgwg, Themaister and
+  DOLLS, and the CRT beam simulator by Mark Rejhon of
+  [Blur Busters](https://blurbusters.com) and Timothy Lottes (MIT). Each one's
+  terms are in [shaders/README.md](shaders/README.md).
 - SDL3, Zydis, libslirp, libchdr, xxHash, volk, Vulkan Memory Allocator, glslang,
   SPIRV-Reflect and the other components listed in [LICENSE](LICENSE).
 

@@ -11,6 +11,7 @@ set(NC_APP_SOURCES
   "${CMAKE_CURRENT_SOURCE_DIR}/app/win_aslr.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/app/win_frame.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/app/present.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/app/presets.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/app/vsync.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/app/ui/ui.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/app/ui/i18n.c"
@@ -46,7 +47,7 @@ endif()
 set_target_properties(xbased PROPERTIES OUTPUT_NAME xbased)
 # xbased's version, set here alone: the app's (xbased_version.h, from
 # app/version.h.in) and the executable's version information (xbased.rc)
-set(XBASED_VERSION 1.2.18)
+set(XBASED_VERSION 1.2.19)
 string(REPLACE "." "," XBASED_VERSION_RC "${XBASED_VERSION}")
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/app/version.h.in" "${CMAKE_CURRENT_BINARY_DIR}/gen/xbased_version.h" @ONLY)
 if(WIN32)
@@ -65,6 +66,18 @@ target_compile_options(xbased PRIVATE -Wall -Wno-unused-parameter -Wno-unused-fu
 # the mods and cheats the game folders hold (mods/README.md), and the
 # dashboard's fonts, beside the executable
 add_custom_command(TARGET xbased POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${NC_REPO}/shaders" "$<TARGET_FILE_DIR:xbased>/shaders"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${NC_REPO}/mods" "$<TARGET_FILE_DIR:xbased>/mods"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${NC_REPO}/cheats" "$<TARGET_FILE_DIR:xbased>/cheats"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/app/ui/fonts" "$<TARGET_FILE_DIR:xbased>/fonts")
+# librashader beside it (the shader presets, hw/xbox/hle/vk/slang.c, load it
+# at run time), when tools/fetch_deps.sh got it
+if(WIN32)
+  set(NC_LIBRASHADER "${NC_DEPS}/librashader/librashader.dll")
+else()
+  set(NC_LIBRASHADER "${NC_DEPS}/librashader/librashader.so")
+endif()
+if(EXISTS "${NC_LIBRASHADER}")
+  add_custom_command(TARGET xbased POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${NC_LIBRASHADER}" "$<TARGET_FILE_DIR:xbased>/")
+endif()

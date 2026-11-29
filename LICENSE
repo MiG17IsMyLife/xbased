@@ -37,6 +37,14 @@ above:
   General Public License, version 3 or later; its upscaler is AMD
   FidelityFX Super Resolution 1 (EASU and RCAS), MIT
   (licenses/amd-fsr1.license.txt).
+- The shader presets in shaders/ come from libretro's slang-shaders, each
+  file under the license its header states (GPL version 2 or later, MIT,
+  public domain): shaders/README.md lists them. librashader, which runs
+  them, ships beside the executable as its own library (librashader.dll,
+  librashader.so): Mozilla Public License 2.0
+  (licenses/librashader.license.txt), its source at
+  https://github.com/SnowflakePowered/librashader (v0.12.0); its C headers
+  (native/third_party/librashader) are MIT, as their header states.
 - The libraries the executables are built with: SDL3, Zydis and Zycore,
   glslang, volk, SPIRV-Reflect, nv2a_vsh_cpu, libchdr with its LZMA SDK and
   zstd decoders, xxHash, libslirp, zlib, and on Windows the LLVM C++ runtime

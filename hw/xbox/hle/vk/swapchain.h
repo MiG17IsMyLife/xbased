@@ -6,6 +6,7 @@
 #define HW_XBOX_HLE_VK_SWAPCHAIN_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct HleWindow HleWindow;
@@ -51,6 +52,21 @@ int hle_present_shot_end(const char *path, char *why, size_t n);
 /* The CRT filter on the window's picture: 0 none, 1 soft scanlines, 2 a
  * TV, 3 an arcade monitor (any thread; the next refresh). */
 void hle_present_set_crt(int kind);
+/* RetroArch slang presets (.slangp paths, NULL or "" none) on the window's
+ * picture (vk/slang.h): sig the video signal's (a composite, S-Video or RF
+ * look, at the console's lines), crt the tube's, which scales the picture
+ * into its place itself (FXAA, FSR, downsampling and the built-in CRT
+ * filter then aren't used). Any thread: built on a thread of their own,
+ * the picture as before until they're ready. */
+void hle_present_set_presets(const char *sig, const char *crt);
+/* The presets' state: 1 every one asked for running, 0 still being built
+ * (or none asked for), -1 one couldn't be (why: its reason; the picture
+ * without it). seq: bumped at each new outcome, for whoever tells it. */
+int hle_present_presets_state(char *why, size_t n, uint32_t *seq);
+/* The display's refreshes a frame of the console's (2-4: the CRT beam
+ * simulator's subframes, each refresh presented, the first one with each
+ * new frame; 1 none, the default). */
+void hle_present_set_subframes(uint32_t n);
 /* V-Sync on (the default) or off (tearing): applied at the next frame */
 void hle_present_set_vsync(bool on);
 /* The frame rate shown in the window's corner, 0 none (any thread). */

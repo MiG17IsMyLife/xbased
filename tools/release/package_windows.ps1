@@ -3,7 +3,7 @@ param(
     [string]$Out = (Join-Path $PSScriptRoot "..\..\..\dist"),
     [string]$Version = ""
 )
-# xbased's Windows release: the executable, its fonts and mods, the docs
+# xbased's Windows release: the executable, its fonts, mods and shader presets, the docs
 # and licenses, in dist\xbased-<version>-windows-x64 and its .zip (the
 # version: XBASED_VERSION in native/cmake/app_win.cmake unless given).
 $ErrorActionPreference = "Stop"
@@ -26,6 +26,12 @@ if ($LASTEXITCODE) { throw "llvm-strip failed" }
 Copy-Item -Recurse (Join-Path $repo "native\app\ui\fonts") (Join-Path $dst "fonts")
 Copy-Item -Recurse (Join-Path $repo "mods") (Join-Path $dst "mods")
 Copy-Item -Recurse (Join-Path $repo "cheats") (Join-Path $dst "cheats")   # the Xbox scene's cheat files, by title ID
+# the shader presets (the CRT filter's, the video signal's) and librashader,
+# which runs them (the build's copy, from tools/fetch_deps.sh)
+Copy-Item -Recurse (Join-Path $repo "shaders") (Join-Path $dst "shaders")
+$libra = Join-Path $Build "librashader.dll"
+if (-not (Test-Path $libra)) { throw "no librashader.dll in the build (tools/fetch_deps.sh, then build again)" }
+Copy-Item $libra $dst
 Move-Item (Join-Path $dst "mods\README.md") (Join-Path $dst "MODS.md") -Force   # how to add patches
 Copy-Item (Join-Path $repo "README.md") $dst
 Copy-Item (Join-Path $repo "COPYING") $dst

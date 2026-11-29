@@ -70,6 +70,7 @@ add_library(xbased_hle STATIC
   ${NC_HLE}/vk/back.c
   ${NC_HLE}/vk/display.c
   ${NC_HLE}/vk/swapchain.c
+  ${NC_HLE}/vk/slang.c
   ${NC_HLE}/vk/batch.c
   ${NC_HLE}/vk/compat.c
   ${NC_HLE}/vk/draw.c

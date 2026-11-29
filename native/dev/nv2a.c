@@ -924,6 +924,8 @@ static uint64_t grid_at_or_after(uint64_t t, uint64_t vs, uint64_t pd, int64_t a
  * fps, 4 % slow (Crash Bandicoot's European disc at Original). */
 #define LOCK_PART 100
 
+static unsigned g_vblank_k;     /* the display's refreshes a vblank, locked (0: not) */
+
 static uint64_t place_vblank(uint64_t prev, bool *locked, bool *timed)
 {
     const uint64_t frame = __atomic_load_n(&g_frame_ns, __ATOMIC_RELAXED);
@@ -939,6 +941,7 @@ static uint64_t place_vblank(uint64_t prev, bool *locked, bool *timed)
     }
     *locked = true;
     *timed = lead;
+    __atomic_store_n(&g_vblank_k, (unsigned)k, __ATOMIC_RELAXED);
     const uint64_t next = prev + k * pd;
     const int64_t ph = wrap_half((int64_t)next - (int64_t)vs - at, (int64_t)pd);
     int64_t c = -ph / 8;
@@ -960,7 +963,15 @@ static uint64_t next_vblank(uint64_t prev)
     }
     __atomic_store_n(&g_vblank_locked, locked, __ATOMIC_RELAXED);
     __atomic_store_n(&g_vblank_timed, timed, __ATOMIC_RELAXED);
+    if (!locked) {
+        __atomic_store_n(&g_vblank_k, 0u, __ATOMIC_RELAXED);
+    }
     return next;
+}
+
+unsigned nc_dev_nv2a_vblank_refreshes(void)
+{
+    return __atomic_load_n(&g_vblank_locked, __ATOMIC_RELAXED) ? __atomic_load_n(&g_vblank_k, __ATOMIC_RELAXED) : 0;
 }
 
 /* Uncapped (the app's setting: XBASED_HLE_UNCAP; debug.xbased.uncap 1 / 0

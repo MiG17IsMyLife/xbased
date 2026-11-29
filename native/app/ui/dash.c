@@ -38,6 +38,11 @@ void dash_set_fullscreen_hook(void (*toggle)(void))
     g_fs_hook = toggle;
 }
 
+SDL_Window *dash_win(void)
+{
+    return g_win;
+}
+
 static bool (*g_ptr_hook)(float *x, float *y);
 static void (*g_pump_hook)(void);
 
@@ -1022,11 +1027,29 @@ static bool row_chosen(List *l, int i)
     return (*l->sel == i && D.in.ok) || (over && D.in.click && i >= *l->scroll && i < *l->scroll + l->visible);
 }
 
+/* the next row's state (list_next_off) and the last row's */
+static int g_row_off;
+static enum UiStr g_row_off_help, g_last_off_help;
+
+void list_next_off(int how, enum UiStr help)
+{
+    g_row_off = how;
+    g_row_off_help = help;
+}
+
 bool list_row(List *l, const char *label, const char *value, int *delta)
 {
     float ry;
-    bool sel;
+    bool sel = false;
     const int i = l->count;
+    const int off = g_row_off;
+    g_last_off_help = g_row_off_help;
+    g_row_off = 0;
+    g_row_off_help = 0;
+    if (off == LIST_OFF && delta) {
+        *delta = 0;
+        delta = NULL;           /* drawn without its arrows, as a row that can't change */
+    }
     if (row_common(l, delta, &ry, &sel)) {
         const float ty = ry + (l->row_h - 26) / 2 - 2;
         /* the label and the value share the row: each its width while
@@ -1039,11 +1062,12 @@ bool list_row(List *l, const char *label, const char *value, int *delta)
         const float vmax = lfree > l->w * 0.5f ? lfree : l->w * 0.5f;
         const float vwant = value ? ui_text_width(value, 26, vfont) : 0;
         const float vroom = value ? (vwant < vmax ? vwant : vmax) + (arrows ? 52 : 0) + 28 : 0;
-        ui_text_fit(l->x + 12, ty, label, 26, sel ? UI_FONT_BOLD : UI_FONT_REGULAR, sel ? UI_WHITE : UI_GREY,
-                    UI_ALIGN_LEFT, l->w - 24 - vroom);
+        const UiColor lc = off == LIST_OFF ? ui_alpha(UI_GREY, 0.5f) : sel ? UI_WHITE : UI_GREY;
+        ui_text_fit(l->x + 12, ty, label, 26, sel ? UI_FONT_BOLD : UI_FONT_REGULAR, lc, UI_ALIGN_LEFT,
+                    l->w - 24 - vroom);
         if (value) {
             const float vx = l->w - 12;
-            UiColor vc = sel ? UI_GREEN_HI : UI_GREEN;
+            UiColor vc = off ? ui_alpha(UI_GREY, off == LIST_OFF ? 0.5f : 0.8f) : sel ? UI_GREEN_HI : UI_GREEN;
             if (arrows) {
                 ui_text(l->x + vx, ty, ">", 26, UI_FONT_BOLD, vc, UI_ALIGN_RIGHT);
                 const float vw = ui_text_fit(l->x + vx - 22, ty, value, 26, UI_FONT_BOLD, vc, UI_ALIGN_RIGHT, vmax);
@@ -1057,6 +1081,9 @@ bool list_row(List *l, const char *label, const char *value, int *delta)
             *delta = D.in.mx > l->x + l->w - 40 ? 1 : -1;
             D.in.click = false;
         }
+    }
+    if (off == LIST_OFF) {
+        return false;
     }
     return row_chosen(l, i);
 }
@@ -1341,7 +1368,7 @@ static const struct {
     {S_OVERSCAN, S_H_OVERSCAN, HELP_NOW}, {S_CROP_H, S_H_CROP, HELP_NOW}, {S_CROP_V, S_H_CROP, HELP_NOW},
     {S_FXAA, S_H_FXAA, HELP_NOW}, {S_ANISO, S_H_ANISO, HELP_NEXT_START}, {S_UPSCALE, S_H_UPSCALE, HELP_NOW},
     {S_DOWNSAMPLE, S_H_DOWNSAMPLE, HELP_NOW},
-    {S_CRT, S_H_CRT, HELP_NOW}, {S_FULLSCREEN, S_H_FULLSCREEN, HELP_NEXT_START},
+    {S_CRT, S_H_CRT, HELP_NOW}, {S_SIGNAL, S_H_SIGNAL, HELP_NOW}, {S_FULLSCREEN, S_H_FULLSCREEN, HELP_NEXT_START},
     {S_SHOW_FPS, S_H_SHOW_FPS, HELP_NOW}, {S_VSYNC, S_H_VSYNC, HELP_NOW}, {S_FSRATE, S_H_FSRATE, HELP_NEXT_START},
     {S_MAXFPS, S_H_MAXFPS, HELP_NEXT_START}, {S_AUDIO_OUTPUT, S_H_AUDIO_OUT, HELP_NEXT_START},
     {S_VOLUME, S_H_VOLUME, HELP_ON_RESUME}, {S_HRTF, S_H_HRTF, HELP_ON_RESUME}, {S_MUTE_BG, S_H_MUTE_BG, HELP_ON_RESUME},
@@ -1373,7 +1400,10 @@ static void opt_help(const List *l, enum UiStr label)
     for (size_t i = 0; i < sizeof(k_opt_help) / sizeof(k_opt_help[0]); i++) {
         if (k_opt_help[i].label == label) {
             /* a game's volume: its own, over the others' */
-            const enum UiStr h = label == S_VOLUME && D.editing_game ? S_H_GAME_VOLUME : k_opt_help[i].help;
+            enum UiStr h = label == S_VOLUME && D.editing_game ? S_H_GAME_VOLUME : k_opt_help[i].help;
+            if (g_last_off_help) {
+                h = g_last_off_help;    /* why the row can't change, its value can't be had, or the value's own */
+            }
             dash_help(T(h), k_opt_help[i].when);
             return;
         }
@@ -1418,17 +1448,41 @@ static const char *choice_name(const char *v, void *p)
     return v ? v : "";
 }
 
+/* a value that can't be had (opt_choice_avail) shown while its row is the
+ * selected one: its key and place among the row's slots */
+static struct {
+    const char *key;
+    int pos;
+} g_unavail;
+
 void opt_choice(List *l, enum UiStr label, const char *key, const char *const *vals, const char *const *names, int n,
                 const char *def)
+{
+    opt_choice_avail(l, label, key, vals, names, n, def, NULL, 0);
+}
+
+void opt_choice_avail(List *l, enum UiStr label, const char *key, const char *const *vals, const char *const *names,
+                      int n, const char *def, const bool *avail, enum UiStr why)
 {
     Config *c = edited();
     const char *v = cfg_get(c, key), *gv = cfg_get(&D.global, key);
     ChoiceCtx ctx = {vals, names, n, def};
     char text[256];
-    value_text(D.editing_game ? v : (v ? v : def), gv ? gv : def, choice_name, &ctx, text, sizeof(text));
+    const bool shown = avail && g_unavail.key && !strcmp(g_unavail.key, key) && g_unavail.pos >= 0 &&
+                       g_unavail.pos < (D.editing_game ? n + 1 : n);
+    if (shown) {
+        /* the value stepped on, greyed, its help why; the setting as it was */
+        snprintf(text, sizeof(text), "%s", names[D.editing_game ? g_unavail.pos - 1 : g_unavail.pos]);
+        list_next_off(LIST_OFF_VALUE, why);
+    } else {
+        value_text(D.editing_game ? v : (v ? v : def), gv ? gv : def, choice_name, &ctx, text, sizeof(text));
+    }
     int delta = 0;
     const bool chosen = list_row(l, T(label), text, &delta);
     opt_help(l, label);
+    if (shown && !list_selected(l)) {
+        g_unavail.key = NULL;   /* gone from the row: the setting's own value again */
+    }
     if (chosen) {
         delta = 1;
     }
@@ -1445,7 +1499,17 @@ void opt_choice(List *l, enum UiStr label, const char *key, const char *const *v
     }
     const int slots = D.editing_game ? n + 1 : n;
     int pos = D.editing_game ? cur + 1 : (cur < 0 ? 0 : cur);
+    if (shown) {
+        pos = g_unavail.pos;    /* on from the one shown */
+    }
     pos = (pos + delta + slots) % slots;
+    const int vi = D.editing_game ? pos - 1 : pos;
+    if (avail && vi >= 0 && !avail[vi]) {
+        g_unavail.key = key;    /* shown, not set */
+        g_unavail.pos = pos;
+        return;
+    }
+    g_unavail.key = NULL;
     dash_toast_row_done(key);   /* the value's warning goes with it */
     if (D.editing_game && pos == 0) {
         cfg_unset(c, key);
@@ -2614,6 +2678,7 @@ static void scr_game(void)
     if (list_row(&l, T(S_GAME_SETTINGS), NULL, NULL)) {
         D.editing_game = true;
         D.sel[SCR_GAME_SETTINGS] = 0;
+        D.tab = 0;
         dash_push(SCR_GAME_SETTINGS);
     }
     if (list_row(&l, T(S_MODS), NULL, NULL)) {
@@ -3170,6 +3235,7 @@ static void scr_ingame(void)
     if (list_row(&l, T(S_GAME_SETTINGS), NULL, NULL)) {
         D.editing_game = true;
         D.sel[SCR_GAME_SETTINGS] = 0;
+        D.tab = 0;
         dash_push(SCR_GAME_SETTINGS);
     }
     if (list_row(&l, T(S_CONTROLS), NULL, NULL)) {

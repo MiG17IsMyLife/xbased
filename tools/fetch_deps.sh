@@ -44,4 +44,43 @@ if [ ! -f "$DEPS/zydis/dependencies/zycore/CMakeLists.txt" ]; then
   git -C "$DEPS/zydis/dependencies/zycore" fetch -q --depth 1 origin 0b2432ced0884fd152b471d97ecf0258ff4d859f
   git -C "$DEPS/zydis/dependencies/zycore" checkout -q FETCH_HEAD
 fi
+# librashader (RetroArch's slang shader presets, hw/xbox/hle/vk/slang.c): a
+# library loaded at run time from beside the program, a build without it
+# only lacks the presets. Windows: its release's DLL (checked against its
+# SHA-256); Linux: built from its source with Rust's cargo when there, as
+# no Linux build is published.
+LIBRA_TAG=librashader-v0.12.0
+LIBRA_REV=87e8a97b50516d997defeaa168173dcd185d4022
+LIBRA_ZIP_SHA=521fe0f364bfa705883f9e99fb1733a3a24f0f403bcc5591b6b78f6cff289183
+LIBRA="$DEPS/librashader"
+case "$(uname -s)" in
+MINGW*|MSYS*|CYGWIN*)
+  if [ ! -f "$LIBRA/librashader.dll" ] || [ ! -f "$LIBRA/.$LIBRA_TAG" ]; then
+    echo "librashader: $LIBRA_TAG (Windows x64)"
+    rm -rf "$LIBRA" && mkdir -p "$LIBRA"
+    curl -fsSL -o "$LIBRA/l.zip" \
+      "https://github.com/SnowflakePowered/librashader/releases/download/$LIBRA_TAG/librashader-x86_64-windows-v0.12.0-optimized.zip"
+    echo "$LIBRA_ZIP_SHA  $LIBRA/l.zip" | sha256sum -c --quiet -
+    unzip -q -j -o "$LIBRA/l.zip" librashader.dll -d "$LIBRA"
+    rm -f "$LIBRA/l.zip"
+    touch "$LIBRA/.$LIBRA_TAG"
+  else
+    echo "librashader: up to date"
+  fi
+  ;;
+*)
+  if [ -f "$LIBRA/librashader.so" ] && [ -f "$LIBRA/.$LIBRA_TAG" ]; then
+    echo "librashader: up to date"
+  elif command -v cargo >/dev/null; then
+    fetch librashader-src https://github.com/SnowflakePowered/librashader.git "$LIBRA_REV"
+    (cd "$DEPS/librashader-src" && cargo run -q -p librashader-build-script -- --profile optimized)
+    mkdir -p "$LIBRA"
+    cp "$DEPS/librashader-src/target/optimized/librashader.so" "$LIBRA/"
+    strip --strip-unneeded "$LIBRA/librashader.so" 2>/dev/null || true
+    touch "$LIBRA/.$LIBRA_TAG"
+  else
+    echo "librashader: no cargo (Rust), the shader presets left out of this build"
+  fi
+  ;;
+esac
 echo "deps ready in $DEPS"

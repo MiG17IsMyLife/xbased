@@ -130,14 +130,14 @@ size_t hle_ff_vs_glsl(const HleFfVsKey *k, char *buf, size_t cap)
     for (unsigned s = 0; s < k->ntex && s < HLE_FF_STAGES; s++) {
         put(&b, "layout(location = %u) out vec4 vTex%u;\n", 2 + s, s);
     }
-    put(&b, "layout(location = 6) out float vFog;\n");
+    put(&b, "layout(location = 6) out float vFog;\n" HLE_SNAP_OUT_GLSL);
     if (k->wbuf) {      /* W-buffering: the clip w for the pixel stage's depth */
         put(&b, "layout(location = 9) out float vW;\n");
     }
     if (xf) {
         put(&b, "mat4 m4(int i) { return mat4(f[i], f[i + 1], f[i + 2], f[i + 3]); }\n");
     }
-    put(&b, "void main() {\n");
+    put(&b, "void main() {\n  vSnap = vec4(0.0);\n");
     if (normal && k->cmp_normal) {
         /* CMP: x, y 11 bits, z 10 bits, signed normalized (the dword is
          * often only 2-byte aligned: two 16-bit halves) */
@@ -494,7 +494,7 @@ size_t hle_ff_ps_glsl(const HleFfPsKey *k, char *buf, size_t cap)
     put(&b, "layout(location = 1) %sin vec4 vSpecular;\n", interp);
     for (unsigned s = 0; s < k->nstages; s++) {
         if (k->st[s].texture) {
-            put(&b, "layout(location = %u) in vec4 vTex%u;\n", 2 + s, s);
+            put(&b, "layout(location = %u) in vec4 vTex%ui;\n", 2 + s, s);
         }
     }
     if (k->fog) {
@@ -503,12 +503,19 @@ size_t hle_ff_ps_glsl(const HleFfPsKey *k, char *buf, size_t cap)
     if (k->wbuf) {
         put(&b, HLE_WBUF_IN_GLSL);
     }
-    put(&b, "layout(location = 0) out vec4 oColor;\n" HLE_NVPROJ_GLSL);
+    put(&b, "layout(location = 0) out vec4 oColor;\n" HLE_NVPROJ_GLSL HLE_UNSNAP_GLSL);
     if (k->sblend || k->fbfetch) {
         put(&b, "layout(input_attachment_index = 0, set = 2, binding = 0) "
                 "uniform subpassInput uFb;\n");
     }
     put(&b, "void main() {\n  vec4 cur = vDiffuse, tmp = vec4(0.0), r;\n");
+    /* the coordinates where the vertices were, read at the console pixel's
+     * centre over a 2D quad (ff.h), before any stage can discard */
+    for (unsigned s = 0; s < k->nstages; s++) {
+        if (k->st[s].texture) {
+            put(&b, "  vec4 vTex%u = snap2d(%uu, unsnap(vTex%ui));\n", s, s, s);
+        }
+    }
     if (k->wbuf) {
         put(&b, HLE_WBUF_CALC_GLSL);
     }

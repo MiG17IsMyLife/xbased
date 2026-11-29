@@ -122,6 +122,13 @@ void list_heading(List *l, const char *title);
 bool list_row_icon(List *l, UiTex *icon, const char *label, const char *sub, const char *value, int *delta);
 void list_end(List *l);
 bool list_selected(const List *l);   /* the last row is the selected one */
+/* The next row: LIST_OFF can't change (greyed, its arrows gone), or
+ * LIST_OFF_VALUE its value can't be had (greyed); help: its help instead
+ * of the option's (why), 0 none. */
+enum { LIST_ON, LIST_OFF, LIST_OFF_VALUE };
+void list_next_off(int how, enum UiStr help);
+/* the dashboard's window (the display it's on) */
+SDL_Window *dash_win(void);
 
 /* The selected row's help under the list (#336): the option rows give
  * their own (opt_*), a screen's other rows dash_help; when: in a game's
@@ -137,6 +144,10 @@ float dash_list_h(float y, float row_h);
 /* settings rows over D.global or (editing a game) D.game */
 void opt_choice(List *l, enum UiStr label, const char *key, const char *const *vals, const char *const *names, int n,
                 const char *def);
+/* ... with values that can't be had now (avail[i] false): shown greyed when
+ * stepped on, their help why, the setting left as it was */
+void opt_choice_avail(List *l, enum UiStr label, const char *key, const char *const *vals, const char *const *names,
+                      int n, const char *def, const bool *avail, enum UiStr why);
 void opt_bool(List *l, enum UiStr label, const char *key, bool def, bool flag_style);
 void opt_int(List *l, enum UiStr label, const char *key, int lo, int hi, int step, int def, const char *unit);
 void opt_videoflag(List *l, enum UiStr label, unsigned bit);

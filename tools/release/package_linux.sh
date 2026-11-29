@@ -1,5 +1,5 @@
 #!/bin/bash
-# xbased's Linux release: an AppImage of the executable, its fonts and mods,
+# xbased's Linux release: an AppImage of the executable, its fonts, mods and shader presets,
 # the docs and licenses, in dist/xbased-<version>-x86_64.AppImage.
 #   tools/release/package_linux.sh [build dir] [out dir] [version]
 # appimagetool is fetched once into the out dir (or taken from $APPIMAGETOOL).
@@ -20,6 +20,11 @@ strip --strip-debug "$APPDIR/usr/bin/xbased" 2>/dev/null || true
 cp -r "$REPO/native/app/ui/fonts" "$APPDIR/usr/bin/fonts"
 cp -r "$REPO/mods" "$APPDIR/usr/bin/mods"
 cp -r "$REPO/cheats" "$APPDIR/usr/bin/cheats"
+# the shader presets and librashader, which runs them (the build's copy, from
+# tools/fetch_deps.sh: hw/xbox/hle/vk/slang.c loads it from beside the program)
+cp -r "$REPO/shaders" "$APPDIR/usr/bin/shaders"
+[ -f "$BUILD/librashader.so" ] || { echo "no librashader.so in the build (tools/fetch_deps.sh, then build again)"; exit 1; }
+install -m 755 "$BUILD/librashader.so" "$APPDIR/usr/bin/librashader.so"
 mv "$APPDIR/usr/bin/mods/README.md" "$APPDIR/usr/share/doc/xbased/MODS.md"   # how to add patches
 cp "$REPO/README.md" "$REPO/COPYING" "$REPO/LICENSE" "$APPDIR/usr/share/doc/xbased/"
 cp -r "$REPO/licenses" "$APPDIR/usr/share/doc/xbased/licenses"

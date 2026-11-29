@@ -47,6 +47,8 @@ void nc_dev_nv2a_display_nominal(uint64_t period_ns);
 /* True while the vblank is locked to the display's vsyncs (a fixed refresh
  * rate that a frame is a whole number of). */
 bool nc_dev_nv2a_vblank_locked(void);
+/* ... the display's refreshes a vblank then (1-4; 0 not locked). */
+unsigned nc_dev_nv2a_vblank_refreshes(void);
 /* ... and placed for a presenter that shows each frame a lead after its
  * vblank (Windows' frame): frames are shown as they come, at their times. */
 bool nc_dev_nv2a_vblank_timed(void);

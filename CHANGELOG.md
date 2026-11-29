@@ -1,5 +1,19 @@
 # xbased changelog
 
+## 1.2.21 (2026-11)
+
+### Fixes
+- Hitman 2: Silent Assassin (USA, Rev 2) got stuck loading after its Play
+  menu (#481). Since 1.2.17 a game can get a large block of memory past the
+  console's 64 MiB when only the emulator's own kernel memory stands in the
+  way, and Hitman 2 keeps its pointers in 27 bits, as no console has more
+  than 128 MiB. That memory now also sits at the address those 27 bits give.
+- Midnight Club 3 stuttered since 1.2.19 on graphics cards that ran it well
+  before (#482). The 1.2.19 fix for the thin lines beside 2D text did its
+  work at every pixel of every draw. It now only runs where a draw needs it,
+  which brings the GPU's work close to 1.2.18's again (at 5x in a race, 167
+  ms a second against 146 on 1.2.18 and 212 on 1.2.19).
+
 ## 1.2.20 (2026-11)
 
 ### New

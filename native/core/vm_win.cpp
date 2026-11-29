@@ -236,7 +236,37 @@ extern "C" void nc_vmos_reserve_early(void)
     }
 }
 
-extern "C" bool nc_vmos_init(NcVm *vm, uint32_t ram_size)
+/* Host code's view of all the backing (vm->phys), outside the guest's
+ * space; with the hidden memory, [mirror, mirror + len) is the hidden
+ * memory again (vm.h nc_vm_shadow_mirror): three views side by side in one
+ * placeholder. NULL if they couldn't be made. */
+static uint8_t *phys_views(uint32_t backing, uint32_t mirror, uint32_t shadow_base, uint32_t len)
+{
+    uint8_t *b = (uint8_t *)p_VirtualAlloc2(GetCurrentProcess(), nullptr, backing,
+                                            MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0);
+    if (!b) {
+        return nullptr;
+    }
+    const uint32_t rest = mirror + len;
+    const struct {
+        uint32_t at, off, len;
+    } piece[3] = {{0, 0, mirror}, {mirror, shadow_base, len}, {rest, rest, backing - rest}};
+    /* the placeholder split where the pieces meet, each one replaced by its view */
+    bool ok = VirtualFree(b, mirror, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER) &&
+              (rest == backing || VirtualFree(b + mirror, len, MEM_RELEASE | MEM_PRESERVE_PLACEHOLDER));
+    for (unsigned i = 0; ok && i < 3; i++) {
+        ok = !piece[i].len || p_MapViewOfFile3(g_section, GetCurrentProcess(), b + piece[i].at, piece[i].off,
+                                               piece[i].len, MEM_REPLACE_PLACEHOLDER, PAGE_READWRITE, nullptr,
+                                               0) == b + piece[i].at;
+    }
+    if (!ok) {
+        nc_log("xbased-native", "vm: the host's views of the hidden memory failed: %lu", GetLastError());
+        return nullptr;                 /* (the address space it took stays taken) */
+    }
+    return b;
+}
+
+extern "C" bool nc_vmos_init(NcVm *vm, uint32_t ram_size, uint32_t mirror, uint32_t shadow_base, uint32_t shadow_size)
 {
     if (!load_api()) {
         nc_log("xbased-native", "vm: Windows 10 1803 or later is needed (no placeholder API)");
@@ -329,7 +359,12 @@ extern "C" bool nc_vmos_init(NcVm *vm, uint32_t ram_size)
     vm->reservation_len = 1ull << 32;
     vm->base = nullptr;
     vm->ram_fd = -1;
-    void *phys = MapViewOfFile(g_section, FILE_MAP_ALL_ACCESS, 0, 0, ram_size);
+    void *phys = shadow_size && mirror && mirror + shadow_size <= shadow_base
+                     ? phys_views(ram_size, mirror, shadow_base, shadow_size)
+                     : nullptr;
+    if (!phys) {
+        phys = MapViewOfFile(g_section, FILE_MAP_ALL_ACCESS, 0, 0, ram_size);
+    }
     if (!phys) {
         nc_log("xbased-native", "vm: RAM view failed: %lu", GetLastError());
         return false;

@@ -30,7 +30,7 @@ static bool guest_ro(uint32_t va)
 
 #ifdef _WIN32
 /* core/vm_win.cpp: the host side on Windows (the guest at address 0) */
-bool nc_vmos_init(NcVm *vm, uint32_t ram_size);
+bool nc_vmos_init(NcVm *vm, uint32_t backing, uint32_t mirror, uint32_t shadow_base, uint32_t shadow_size);
 void nc_vmos_reserve_early(void);
 bool nc_vmos_map(NcVm *vm, uint32_t va, uint32_t pa, uint32_t len);
 bool nc_vmos_unmap(NcVm *vm, uint32_t va, uint32_t len);
@@ -70,7 +70,10 @@ bool nc_vm_init(NcVm *vm, uint32_t ram_size)
     const uint32_t shadow = ram_size == NC_RAM_RETAIL ? NC_SHADOW_SIZE : 0;
     const uint32_t backing = shadow ? NC_SHADOW_BASE + shadow : ram_size;
 #ifdef _WIN32
-    if (!nc_vmos_init(vm, backing)) {
+    /* (the host's view of the hidden memory's 27 bits made with the rest:
+     * nc_vm_shadow_mirror) */
+    if (!nc_vmos_init(vm, backing, shadow ? NC_SHADOW_BASE & (NC_GPU_APERTURE - 1) : 0, shadow ? NC_SHADOW_BASE : 0,
+                      shadow)) {
         return false;
     }
     vm->ram_size = ram_size;
@@ -162,29 +165,33 @@ bool nc_vm_init(NcVm *vm, uint32_t ram_size)
     return true;
 }
 
-bool nc_vm_map(NcVm *vm, uint32_t va, uint32_t pa, uint32_t len)
+/* Guest [va, va + len) onto the backing at `at`, its pages physical
+ * [pa, pa + len): the same but for the hidden memory's 27-bit view, whose
+ * pages are their own addresses over the hidden memory's (nc_vm_shadow_mirror). */
+static bool map_at(NcVm *vm, uint32_t va, uint32_t pa, uint32_t at, uint32_t len)
 {
-    if ((va | pa | len) & (NC_PAGE - 1) || (uint64_t)pa + len > nc_vm_backing(vm) ||
-        (uint64_t)va + len > (1ull << 32)) {
+    if ((va | pa | at | len) & (NC_PAGE - 1) || (uint64_t)pa + len > nc_vm_backing(vm) ||
+        (uint64_t)at + len > nc_vm_backing(vm) || (uint64_t)va + len > (1ull << 32)) {
         nc_log("xbased-native", "vm: bad map va=%08x pa=%08x len=%x", va, pa, len);
         return false;
     }
 #ifdef _WIN32
-    if (!nc_vmos_map(vm, va, pa, len)) {
+    if (!nc_vmos_map(vm, va, at, len)) {
         return false;
     }
 #else
     void *want = vm->base + va;
-    void *m = mmap(want, len, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, vm->ram_fd, pa);
+    void *m = mmap(want, len, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, vm->ram_fd, at);
     if (m != want) {
         nc_log("xbased-native", "vm: map va=%08x pa=%08x len=%x failed: %s", va, pa, len,
                strerror(errno));
         return false;
     }
 #endif
-    /* the views of RAM (contiguous, GPU) and of the hidden memory (contiguous) */
+    /* the views of RAM (contiguous, GPU) and of the hidden memory (contiguous, twice) */
     const bool window = va == NC_CONTIG_WINDOW || va == NC_GPU_WINDOW || va == NC_GPU_WINDOW + vm->ram_size ||
-                        (vm->shadow_size && va == NC_CONTIG_WINDOW + vm->shadow_base);
+                        (vm->shadow_size && (va == NC_CONTIG_WINDOW + vm->shadow_base ||
+                                             va == NC_CONTIG_WINDOW + nc_vm_shadow_mirror(vm)));
     for (uint32_t off = 0; off < len; off += NC_PAGE) {
         const uint32_t page = (pa + off) / NC_PAGE;
         vm->pte[(va + off) / NC_PAGE] = (pa + off) | NC_PTE_VALID;
@@ -207,6 +214,11 @@ bool nc_vm_map(NcVm *vm, uint32_t va, uint32_t pa, uint32_t len)
         }
     }
     return true;
+}
+
+bool nc_vm_map(NcVm *vm, uint32_t va, uint32_t pa, uint32_t len)
+{
+    return map_at(vm, va, pa, pa, len);
 }
 
 /* What tracking wants of guest [va, va + len)'s pages again, page by page
@@ -919,10 +931,27 @@ bool nc_vm_shadow_open(NcVm *vm)
     if (vm->phys_end > vm->ram_size) {
         return true;
     }
-    /* its contiguous window only: the GPU's view of it would be where the
-     * devices' registers are (0xFC000000 on) */
+    /* its contiguous window, and the window of its 27 bits (vm.h
+     * nc_vm_shadow_mirror) over the same pages; no GPU view: the aperture's
+     * would be where the devices' registers are (0xFC000000 on) */
+    const uint32_t mirror = nc_vm_shadow_mirror(vm);
+#ifndef _WIN32
+    /* the host's view of the same 27 bits, only now: a run that never opens
+     * the hidden memory keeps its one mapping of the memfd, as before the
+     * hidden memory had this second view */
+    if (mmap(vm->phys + mirror, vm->shadow_size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, vm->ram_fd,
+             vm->shadow_base) != (void *)(vm->phys + mirror)) {
+        nc_log("xbased-native", "vm: the hidden memory's host view at %08x failed: %s", mirror, strerror(errno));
+        return false;
+    }
+#endif
     if (!nc_vm_map(vm, NC_CONTIG_WINDOW + vm->shadow_base, vm->shadow_base, vm->shadow_size)) {
         nc_log("xbased-native", "vm: the hidden memory's view failed");
+        return false;
+    }
+    if (!map_at(vm, NC_CONTIG_WINDOW + mirror, mirror, vm->shadow_base, vm->shadow_size)) {
+        nc_log("xbased-native", "vm: the hidden memory's view at %08x failed", NC_CONTIG_WINDOW + mirror);
+        nc_vm_unmap(vm, NC_CONTIG_WINDOW + vm->shadow_base, vm->shadow_size);
         return false;
     }
     vm->phys_end = vm->shadow_base + vm->shadow_size;
@@ -931,7 +960,8 @@ bool nc_vm_shadow_open(NcVm *vm)
             nc_vm_grow_hooks[i](vm->phys_end);
         }
     }
-    nc_log("xbased-native", "vm: the hidden memory opened, %u MiB at %08x", vm->shadow_size >> 20, vm->shadow_base);
+    nc_log("xbased-native", "vm: the hidden memory opened, %u MiB at %08x (in 27 bits %08x)", vm->shadow_size >> 20,
+           vm->shadow_base, mirror);
     return true;
 }
 
@@ -1035,6 +1065,9 @@ void nc_vm_release_mark(NcVm *vm, uint8_t mark)
         vm->pin[p] = 0;
         if (p >= ram_pages && nc_vm_free_hook) {
             nc_vm_free_hook(p * NC_PAGE, NC_PAGE);      /* the block's own: what the HLE knew of them goes */
+            if (vm->shadow_size && p * NC_PAGE >= vm->shadow_base) {     /* at their 27 bits too */
+                nc_vm_free_hook(p * NC_PAGE - vm->shadow_base + nc_vm_shadow_mirror(vm), NC_PAGE);
+            }
         }
     }
 }

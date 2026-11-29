@@ -52,6 +52,7 @@ static bool all_zero(const uint8_t *p, size_t n)
 typedef struct RamPart {
     const uint8_t *ram;
     uint32_t from, to;                  /* byte offsets */
+    uint32_t again, again_len;          /* the hidden memory's 27-bit view, stored where it is */
     NcBuf out;
     uint32_t zero, deflated;
     uint64_t bytes;
@@ -69,7 +70,7 @@ static void *ram_part(void *arg)
     }
     for (uint32_t off = rp->from; off < rp->to; off += RAM_BLOCK) {
         const uint8_t *p = rp->ram + off;
-        if (all_zero(p, RAM_BLOCK)) {
+        if (off - rp->again < rp->again_len || all_zero(p, RAM_BLOCK)) {
             nc_buf_u8(&rp->out, BLK_ZERO);
             rp->zero++;
             continue;
@@ -113,6 +114,8 @@ bool nc_ram_state_save(NcBuf *b)
         parts[i].ram = vm->phys;
         parts[i].from = nblk * i / np * RAM_BLOCK;
         parts[i].to = nblk * (i + 1) / np * RAM_BLOCK;
+        parts[i].again = nc_vm_shadow_mirror(vm);
+        parts[i].again_len = vm->phys_end > vm->ram_size ? vm->shadow_size : 0;
         if (i) {
             parts[i].started = pthread_create(&parts[i].th, NULL, ram_part, &parts[i]) == 0;
         }
@@ -152,7 +155,9 @@ bool nc_ram_state_load(NcRd *r, unsigned v)
     for (uint32_t off = 0; off < st.ram_size; off += RAM_BLOCK) {
         uint8_t *p = vm->phys + off;
         const uint8_t kind = nc_rd_u8(r);
-        if (kind == BLK_ZERO) {
+        if (kind == BLK_ZERO && hidden && off - nc_vm_shadow_mirror(vm) < vm->shadow_size) {
+            continue;                   /* the hidden memory's 27-bit view: it comes where it is */
+        } else if (kind == BLK_ZERO) {
             memset(p, 0, RAM_BLOCK);
         } else if (kind == BLK_DEFLATE) {
             const uint32_t zl = nc_rd_u32(r);
@@ -180,12 +185,13 @@ static uint64_t gpu_span(const NcVm *vm)
     return vm->ram_size < NC_GPU_APERTURE ? 2ull * vm->ram_size : vm->ram_size;
 }
 
-/* (the hidden memory's view too, vm.c nc_vm_shadow_open) */
+/* (the hidden memory's two views too, vm.c nc_vm_shadow_open) */
 static bool in_window(const NcVm *vm, uint32_t va)
 {
     return (va >= NC_CONTIG_WINDOW && va - NC_CONTIG_WINDOW < vm->ram_size) ||
            (va >= NC_GPU_WINDOW && va - NC_GPU_WINDOW < gpu_span(vm)) ||
-           (vm->shadow_size && va - (NC_CONTIG_WINDOW + vm->shadow_base) < vm->shadow_size);
+           (vm->shadow_size && (va - (NC_CONTIG_WINDOW + vm->shadow_base) < vm->shadow_size ||
+                                va - (NC_CONTIG_WINDOW + nc_vm_shadow_mirror(vm)) < vm->shadow_size));
 }
 
 /* [va, va + len) reaches into one of the two views of all of RAM: a state's
@@ -194,9 +200,10 @@ static bool in_window(const NcVm *vm, uint32_t va)
 static bool over_window(const NcVm *vm, uint32_t va, uint64_t len)
 {
     const uint64_t end = (uint64_t)va + len, sw = (uint64_t)NC_CONTIG_WINDOW + vm->shadow_base;
+    const uint64_t mw = (uint64_t)NC_CONTIG_WINDOW + nc_vm_shadow_mirror(vm);
     return (va < (uint64_t)NC_CONTIG_WINDOW + vm->ram_size && end > NC_CONTIG_WINDOW) ||
            (va < (uint64_t)NC_GPU_WINDOW + gpu_span(vm) && end > NC_GPU_WINDOW) ||
-           (vm->shadow_size && va < sw + vm->shadow_size && end > sw);
+           (vm->shadow_size && ((va < sw + vm->shadow_size && end > sw) || (va < mw + vm->shadow_size && end > mw)));
 }
 
 /* The mappings outside the windows, as runs of pages mapped in order:

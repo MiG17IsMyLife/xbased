@@ -361,17 +361,25 @@ static inline const char *hle_push_glsl(void)
  * past its edge, the next glyph's, a thin line beside each letter. A texture
  * stretched over more pixels than texels keeps its smooth reading (its edge
  * texels barely move), and a target at the scale keeps its own detail. Both
- * in uniform control flow, before any discard (their derivatives). */
+ * before any discard (their derivatives), and only where they act: the
+ * draw's words and vSnap (flat: the primitive's, so the same in all of a
+ * quad's invocations, helpers too) keep the derivatives in control flow
+ * uniform over each quad. Taken at every pixel of every draw, their
+ * derivatives gave Midnight Club 3 at 5x 45% more GPU time a second than
+ * 1.2.18 (#482: 146 ms -> 212 ms; 167 ms like this), and it stuttered where
+ * the GPU had been enough: the 3D draws' vertices never move and their
+ * stages read t as it is. */
 #define HLE_UNSNAP_GLSL \
     "layout(location = 22) flat in vec4 vSnap;\n" \
     "vec4 unsnap(vec4 t) {\n" \
+    "  if (vSnap.x == 0.0 && vSnap.y == 0.0) return t;\n" \
     "  vec4 dx = dFdx(t), dy = dFdy(t);\n" \
     "  return t - (vSnap.x != 0.0 ? dx * vSnap.x : vec4(0.0)) - (vSnap.y != 0.0 ? dy * vSnap.y : vec4(0.0));\n" \
     "}\n" \
     "vec4 snap2d(uint s, vec4 t) {\n" \
-    "  vec4 dx = dFdx(t), dy = dFdy(t);\n" \
     "  uint rsc = (pc.flags >> 16) & 255u;\n" \
     "  if (rsc <= 1u || vSnap.z == 0.0 || (pc.flags & (16u << s)) != 0u) return t;\n" \
+    "  vec4 dx = dFdx(t), dy = dFdy(t);\n" \
     "  vec2 u = (pc.flags & (1u << s)) != 0u ? vec2(1.0) :\n" \
     "      vec2(textureSize(sampler2D(uTex2D[nonuniformEXT(pc.tex[s] & 0xFFFFu)], uSmp[0]), 0));\n" \
     "  float r = float(rsc);\n" \

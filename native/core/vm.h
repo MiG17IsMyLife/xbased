@@ -53,6 +53,21 @@ typedef struct NcVm {
  * of memory. */
 #define NC_SHADOW_BASE (192u << 20)
 
+/* ... and the same memory again at its address in 27 bits, 64 MiB (window
+ * 0x84000000): no console has memory past 128 MiB, so the NV2A and titles
+ * hold RAM's addresses in 27 bits. Hitman 2 tags its heap's pointers with
+ * bit 27 (0x88000000 | the address's 27 bits) and takes the tag off before
+ * it uses one: its 44 MiB heap in the hidden memory (USA Rev 2, booted by
+ * its Play menu's relaunch with the menu's last frame kept) came back as
+ * 0x840F0000, where nothing was, and its textures' addresses (D3D's Data)
+ * are those 27 bits too. Every view of the hidden memory reaches it there
+ * as well: the guest's and, on Linux, the host's (vm->phys) once opened, the
+ * host's on Windows from the start (its views are made then). */
+static inline uint32_t nc_vm_shadow_mirror(const NcVm *vm)
+{
+    return vm->shadow_base & (NC_GPU_APERTURE - 1);
+}
+
 /* All the physical memory backed: RAM, the hidden memory past it. */
 static inline uint32_t nc_vm_backing(const NcVm *vm)
 {

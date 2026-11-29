@@ -31,6 +31,16 @@
   <a href="#credits">Credits</a>
 </p>
 
+<table align="center">
+<tr>
+<td align="center">
+<b>Support xbased</b><br>
+<sub>xbased is free and always will be. It takes many hours every week. If you enjoy it and want to help, you can leave a small tip on Ko-fi. It's completely optional and doesn't unlock anything. Every version is the same for everyone.</sub><br><br>
+<a href="https://ko-fi.com/crazyriddler"><img src="https://img.shields.io/badge/Ko--fi-support_xbased-6fd12a?style=for-the-badge&labelColor=0b1a06&logo=kofi&logoColor=white" alt="Support xbased on Ko-fi"></a>
+</td>
+</tr>
+</table>
+
 <!-- trailer -->
 https://github.com/user-attachments/assets/bf62adff-002a-4dc6-9b28-eee775181646
 

@@ -17,10 +17,12 @@ void (*nc_crash_hook)(void);
 #include "native/net/net.h"
 #include "native/state/save.h"
 
+#include <dirent.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <sys/prctl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define MAIN_STACK_SIZE (256u * 1024u)
@@ -88,14 +90,52 @@ static void chihiro_segaboot(const char *dir, NcChihiroBoot *game, const char me
     nc_log("xbased-native-chihiro", "SEGABOOT: the flash's bank %u booted first", bank ? 1u : 0u);
 }
 
+static void copy_file(const char *from_path, const char *to_path)
+{
+    FILE *from = fopen(from_path, "rb"), *to = from ? fopen(to_path, "wb") : NULL;
+    char buf[4096];
+    for (size_t n; from && to && (n = fread(buf, 1, sizeof(buf), from)) > 0;) {
+        fwrite(buf, 1, n, to);
+    }
+    if (from) {
+        fclose(from);
+    }
+    if (to) {
+        fclose(to);
+    }
+}
+
+/* The files directly in folder from (not its subfolders), copied into to. */
+static void copy_files(const char *from, const char *to)
+{
+    DIR *d = opendir(from);
+    if (!d) {
+        return;
+    }
+    mkdir(to, 0775);
+    for (struct dirent *e; (e = readdir(d));) {
+        char src[1200], dst[1200];
+        struct stat st;
+        snprintf(src, sizeof(src), "%s/%s", from, e->d_name);
+        snprintf(dst, sizeof(dst), "%s/%s", to, e->d_name);
+        if (stat(src, &st) == 0 && S_ISREG(st.st_mode)) {
+            copy_file(src, dst);
+        }
+    }
+    closedir(d);
+}
+
 /*
  * The game's save folders (storage.h): <data>/<game ID>-<region>, with its
  * cards and this build's board memory.
  *
- * Board memory used to live in the hard disk folder, first one file per
- * game (chihiro-SBKD.bin), then one per build (chihiro-SBKD-<build>.bin).
- * A build with no board memory in its new place starts from a copy of the
- * old file; the old one is left where it is.
+ * Builds whose region xbased didn't know (it now reads it from boot.id)
+ * kept theirs in <data>/<game ID>: a new region folder starts from a copy
+ * of that folder's board memory and cards. Board memory used to live in
+ * the hard disk folder, first one file per game (chihiro-SBKD.bin), then
+ * one per build (chihiro-SBKD-<build>.bin); a build with no board memory
+ * in its new place starts from a copy of the old file. Old files are left
+ * where they are.
  */
 static void chihiro_storage(int disc_fd, const NcChihiroBoot *game, const char *data, NcChihiroStorage *s)
 {
@@ -103,6 +143,16 @@ static void chihiro_storage(int disc_fd, const NcChihiroBoot *game, const char *
     const char *region = nc_chihiro_boot_region(disc_fd);
     nc_chihiro_storage(data, game->game_id, region, build, s);
     mkdir(data, 0775);
+    if (*region && access(s->folder, 0) != 0) {
+        char old[600], old_cards[620];
+        snprintf(old, sizeof(old), "%s/%.4s", data, game->game_id);
+        snprintf(old_cards, sizeof(old_cards), "%s/cards", old);
+        if (access(old, 0) == 0) {
+            copy_files(old, s->folder);
+            copy_files(old_cards, s->cards);
+            nc_log("xbased-native-chihiro", "save data: %s starts from a copy of %s", s->folder, old);
+        }
+    }
     mkdir(s->folder, 0775);
     nc_log("xbased-native-chihiro", "save data: %s (region %s)", s->folder, *region ? region : "unknown");
     if (access(s->save, 0) == 0) {
@@ -116,17 +166,7 @@ static void chihiro_storage(int disc_fd, const NcChihiroBoot *game, const char *
             return;                 /* nothing to start from: a fresh board */
         }
     }
-    FILE *from = fopen(old, "rb"), *to = fopen(s->save, "wb");
-    char buf[4096];
-    for (size_t n; from && to && (n = fread(buf, 1, sizeof(buf), from)) > 0;) {
-        fwrite(buf, 1, n, to);
-    }
-    if (from) {
-        fclose(from);
-    }
-    if (to) {
-        fclose(to);
-    }
+    copy_file(old, s->save);
     nc_log("xbased-native-chihiro", "board memory: %s starts from %s", s->save, old);
 }
 

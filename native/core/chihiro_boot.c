@@ -270,13 +270,24 @@ static bool find_folder(const char *dir, const char *name, char *out, size_t cap
 const char *nc_chihiro_boot_region(int boot_fd)
 {
     char dir[1024], data[1100], art[1200];
-    if (!nc_fold_fd_dir(boot_fd, dir, sizeof(dir)) || !find_folder(dir, "Data", data, sizeof(data))) {
+    if (nc_fold_fd_dir(boot_fd, dir, sizeof(dir)) && find_folder(dir, "Data", data, sizeof(data))) {
+        if (find_folder(data, "2D_Japan", art, sizeof(art))) {
+            return "JPN";
+        }
+        if (find_folder(data, "2D_Usa", art, sizeof(art))) {
+            return "EXP";
+        }
+    }
+    /* The regions boot.id lets the build run in (0x02 Japan, 0x04 USA,
+     * 0x08 Export): a Japan-only build is JPN, one without Japan is EXP. */
+    uint8_t regions = 0;
+    if (pread(boot_fd, &regions, 1, 0x38) != 1) {
         return "";
     }
-    if (find_folder(data, "2D_Japan", art, sizeof(art))) {
+    if ((regions & 0x0E) == 0x02) {
         return "JPN";
     }
-    if (find_folder(data, "2D_Usa", art, sizeof(art))) {
+    if ((regions & 0x0E) && !(regions & 0x02)) {
         return "EXP";
     }
     return "";

@@ -85,9 +85,11 @@ bool nc_chihiro_boot_costs(const char *path, char names[NC_CHIHIRO_COSTS][32]);
  * memory. 0 if the XBE can't be read. */
 unsigned nc_chihiro_boot_tag(int boot_fd, const NcChihiroBoot *game);
 
-/* The build's region, from the game's 2D art folder: "JPN" with
- * Data/2D_Japan, "EXP" with Data/2D_Usa, "" when neither is there.
- * (boot.id and the XBE certificate are the same in both builds.) */
+/* The build's region: from the game's 2D art folder, "JPN" with
+ * Data/2D_Japan, "EXP" with Data/2D_Usa (Maximum Tune: its two builds'
+ * boot.id and XBE certificate are the same); else from the regions boot.id
+ * allows at 0x38, "JPN" for Japan only, "EXP" for none with Japan (OutRun 2
+ * Special Tours' GD-ROM, GDX-0014A). "" for a build that runs everywhere. */
 const char *nc_chihiro_boot_region(int boot_fd);
 
 /* Reads boot.id from fd into game; test picks the test menu's XBE.

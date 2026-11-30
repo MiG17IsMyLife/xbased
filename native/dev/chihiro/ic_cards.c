@@ -195,17 +195,18 @@ static bool save_card(char *path, size_t cap, const uint8_t *data)
 
 /* ---------------------------------------------------------- the reader */
 
-void chihiro_ic_cards_init(const NcChihiroStorage *storage, bool on)
+void chihiro_ic_cards_init(const NcChihiroStorage *storage, NcChihiroCabinet cabinet)
 {
+    chihiro_hw210_init(cabinet, save_card);
+    const bool on = chihiro_hw210_on(CHIHIRO_HW210_P1);
     snprintf(g_folder, sizeof(g_folder), "%s", on ? storage->cards : "");
-    chihiro_hw210_init(on, save_card);
 }
 
 void chihiro_ic_cards_button(void)
 {
     /* A card in the drawer is taken back (or, held by the game, stays). */
-    if (chihiro_hw210_card_in()) {
-        nc_log("xbased-chihiro", "card: %s", chihiro_hw210_button(""));
+    if (chihiro_hw210_card_in(CHIHIRO_HW210_P1)) {
+        nc_log("xbased-chihiro", "card: %s", chihiro_hw210_button(CHIHIRO_HW210_P1, ""));
         return;
     }
     /* Otherwise the chosen card, or the newest one, or a new card. */
@@ -219,5 +220,5 @@ void chihiro_ic_cards_button(void)
         nc_log("xbased-chihiro", "card: unavailable %s", name);
         return;
     }
-    nc_log("xbased-chihiro", "card: %s %s", path[0] ? path : "a new card", chihiro_hw210_button(path));
+    nc_log("xbased-chihiro", "card: %s %s", path[0] ? path : "a new card", chihiro_hw210_button(CHIHIRO_HW210_P1, path));
 }

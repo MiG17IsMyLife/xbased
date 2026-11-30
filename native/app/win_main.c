@@ -941,8 +941,9 @@ static void update_cabinet_gun(unsigned p, const NcPadState *s, bool active, boo
     aim.onscreen = active && aim.onscreen && !reload;
     aim.trigger = active && (s->analog[IM_RT - IM_A] >= 0x30 || reload);
     aim.auxiliary = active && s->analog[0] >= 0x30;
-    aim.pedal = active && s->analog[IM_B - IM_A] >= 0x30;
+    aim.secondary = active && s->analog[IM_B - IM_A] >= 0x30;
     aim.start = active && (s->buttons & NC_PAD_START);
+    aim.card = active && p == 0 && im_cabinet_of(g_key) == IM_CAB_GHOST_SQUAD && s->analog[IM_X - IM_A] >= 0x30;
     nc_chihiro_board_aim(p, &aim);
 }
 
@@ -2888,7 +2889,8 @@ int main(int argc, char *argv[])
             snprintf(dir, sizeof(dir), "%schihiro", g_data_dir);
         }
         setenv("NC_CHIHIRO_DIR", dir, 0);
-        if (im_cabinet_of(g_key) == IM_CAB_GBOS) {
+        const ImCabinet cabinet = im_cabinet_of(g_key);
+        if (cabinet == IM_CAB_GBOS || cabinet == IM_CAB_GHOST_SQUAD) {
             nc_chihiro_ic_card_load_setting(opt_value("chihiro.card"));
         } else {
             nc_chihiro_card_load_setting(opt_value("chihiro.card"));

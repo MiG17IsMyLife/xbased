@@ -60,6 +60,7 @@ const char *nc_chihiro_gdrom_folder(const char *path, char *out, size_t cap)
 #define HD_LBA      45000u      /* the high-density area's first sector */
 #define SECTOR      2048u
 #define PIC_SIZE    0x4000u
+#define PIC_DUMP_WITH_CONFIG_SIZE (PIC_SIZE + 16u)
 #define NAME_MAX_GD 32
 
 typedef struct Gd {
@@ -211,7 +212,7 @@ typedef struct Pic {
 static bool pic_read(const uint8_t *pic, size_t n, Pic *p)
 {
     memset(p, 0, sizeof(*p));
-    if (n == PIC_SIZE) {
+    if (n == PIC_SIZE || n == PIC_DUMP_WITH_CONFIG_SIZE) {
         for (int i = 0; i < 7; i++) {
             p->name[i] = (char)pic[0x7C0 + i * 2];
             p->name[7 + i] = (char)pic[0x7E0 + i * 2];
@@ -246,17 +247,14 @@ static bool pic_read(const uint8_t *pic, size_t n, Pic *p)
     return true;
 }
 
-/* The size of a PIC file by its name (.pic or .data), 0 for another file. */
+/* The program memory or summary size expected for this file extension. */
 static size_t pic_file_size(const char *name)
 {
     const size_t n = strlen(name);
     if (n > 4 && !strcasecmp(name + n - 4, ".pic")) {
         return PIC_SIZE;
     }
-    if (n > 5 && !strcasecmp(name + n - 5, ".data")) {
-        return PIC_DATA_SIZE;
-    }
-    return 0;
+    return n > 5 && !strcasecmp(name + n - 5, ".data") ? PIC_DATA_SIZE : 0;
 }
 
 /* The PICs in a .zip (stored or deflated), each tried with try_pic. */
@@ -298,17 +296,19 @@ static bool zip_pics(const char *path, bool (*try_pic)(const uint8_t *, size_t, 
             name[nl] = 0;
             at += 46 + (long)name_len + extra + comment;
             const size_t want = pic_file_size(name);
-            if (!want || plain != want || (method != 0 && method != 8) || packed > 4 * PIC_SIZE) {
+            const bool with_config = want == PIC_SIZE && plain == PIC_DUMP_WITH_CONFIG_SIZE;
+            if (!want || (plain != want && !with_config) || (method != 0 && method != 8) || packed > 4 * PIC_SIZE ||
+                (method == 0 && packed != plain)) {
                 continue;
             }
-            uint8_t h[30], in[4 * PIC_SIZE], pic[PIC_SIZE];
+            uint8_t h[30], in[4 * PIC_SIZE], pic[PIC_DUMP_WITH_CONFIG_SIZE];
             if (fseek(f, (long)local, SEEK_SET) || fread(h, 1, 30, f) != 30 || le32(h) != 0x04034b50 ||
                 fseek(f, (long)local + 30 + (h[26] | h[27] << 8) + (h[28] | h[29] << 8), SEEK_SET) ||
                 fread(in, 1, packed, f) != packed) {
                 continue;
             }
             if (method == 0) {
-                memcpy(pic, in, want);
+                memcpy(pic, in, plain);
             } else {
                 z_stream z = {0};
                 if (inflateInit2(&z, -MAX_WBITS) != Z_OK) {
@@ -317,14 +317,14 @@ static bool zip_pics(const char *path, bool (*try_pic)(const uint8_t *, size_t, 
                 z.next_in = in;
                 z.avail_in = packed;
                 z.next_out = pic;
-                z.avail_out = (uInt)want;
+                z.avail_out = (uInt)plain;
                 const int r = inflate(&z, Z_FINISH);
                 inflateEnd(&z);
-                if (r != Z_STREAM_END || z.total_out != want) {
+                if (r != Z_STREAM_END || z.total_out != plain) {
                     continue;
                 }
             }
-            found = try_pic(pic, want, arg);
+            found = try_pic(pic, plain, arg);
         }
     }
     fclose(f);
@@ -376,8 +376,8 @@ static bool find_pic(Gd *g, const char *chd, Pic *out)
         } else if (want) {
             uint8_t pic[PIC_SIZE];
             FILE *f = fopen(path, "rb");
-            found = f && fread(pic, 1, want, f) == want && pic_matches(pic, want, &m);
             if (f) {
+                found = fread(pic, 1, want, f) == want && pic_matches(pic, want, &m);
                 fclose(f);
             }
         }

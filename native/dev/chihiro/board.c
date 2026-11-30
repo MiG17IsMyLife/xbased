@@ -25,8 +25,8 @@ static unsigned g_frames;           /* 1 ms frames since start */
  * board may need to know. */
 static void jvs_outputs(void *opaque, const uint8_t outputs[4])
 {
-    if (chihiro_hw210_on()) {
-        chihiro_hw210_lock(outputs[0] & 0x40);  /* the card drawer's solenoid */
+    if (chihiro_hw210_on(CHIHIRO_HW210_P1)) {
+        chihiro_hw210_outputs(outputs[0]);
     }
     if (nc_chihiro_drive && nc_chihiro_drive->outputs) {
         nc_chihiro_drive->outputs(outputs);
@@ -37,7 +37,7 @@ void nc_chihiro_board_init(const NcChihiroStorage *storage, const NcChihiroCoinS
                            unsigned cabinet, const char *game_id)
 {
     chihiro_cards_init(storage);
-    chihiro_ic_cards_init(storage, nc_chihiro_cabinet(game_id) == NC_CHIHIRO_GBOS);
+    chihiro_ic_cards_init(storage, nc_chihiro_cabinet(game_id));
     chihiro_input_init(game_id);
     nc_chihiro_lpc_set_type1(nc_chihiro_type1_media(game_id));
     nc_chihiro_drive = nc_chihiro_drive_for(game_id);
@@ -110,13 +110,13 @@ void nc_chihiro_board_frame(void)
         return;
     }
     if (chihiro_input_poll(&g_qc.jvs)) {
-        if (chihiro_hw210_on()) {
+        if (chihiro_hw210_on(CHIHIRO_HW210_P1)) {
             chihiro_ic_cards_button();
         } else {
             chihiro_cards_button();
         }
     }
-    if (chihiro_hw210_on()) {
+    if (chihiro_hw210_on(CHIHIRO_HW210_P1)) {
         chihiro_hw210_tick();
     }
     /* The drive board works in 16 ms steps. */

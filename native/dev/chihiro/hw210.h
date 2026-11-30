@@ -1,12 +1,10 @@
 /*
- * Chihiro IC card reader: the Tamura (SAXA) HW210 of Gundam Battle
- * Operating Simulator's card drawer, on the SC's second serial port (where
- * the other cabinets have their drive board).
+ * Chihiro IC card reader: the Tamura (SAXA) HW210. Gundam B.O.S. has one
+ * on SC UART1. Ghost Squad has one reader per player on UART1 and UART0.
  *
  * A card is 2 KB of memory, read and written in 8-byte blocks; here it is
  * a 2048-byte file (ic_cards.c picks which). The drawer has a sensor the
- * game reads (JVS player 1 byte 1, 0x80) and a solenoid that holds the
- * card (JVS output bank 0, 0x40). The card can be:
+ * game reads and a solenoid that holds the card. The card can be:
  *   nowhere   no card
  *   pushed    pushed into the drawer by the player; springs back out if
  *             the game doesn't lock it within a second
@@ -32,22 +30,25 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "native/core/chihiro_boot.h"
+
 #define NC_HW210_CARD_BYTES 2048
+enum { CHIHIRO_HW210_P2, CHIHIRO_HW210_P1, CHIHIRO_HW210_UARTS };
 
 /* Turns the reader on or off for the game being started, and sets how a
  * card that was written is saved: path is the card's file, or "" for a
  * new card, whose file the callback picks and writes into path. */
-void chihiro_hw210_init(bool on, bool (*save_card)(char *path, size_t cap, const uint8_t *data));
-bool chihiro_hw210_on(void);
+void chihiro_hw210_init(NcChihiroCabinet cabinet, bool (*save_card)(char *path, size_t cap, const uint8_t *data));
+bool chihiro_hw210_on(unsigned channel);
 
 /* The serial line: rx takes a byte from the game; tx gives the next byte
  * of the answer, false when there is none. */
-void chihiro_hw210_rx(uint8_t byte);
-bool chihiro_hw210_tx(uint8_t *byte);
+void chihiro_hw210_rx(unsigned channel, uint8_t byte);
+bool chihiro_hw210_tx(unsigned channel, uint8_t *byte);
 
 /* The drawer's sensor (a card is in) and solenoid (the game holds it). */
-bool chihiro_hw210_card_in(void);
-void chihiro_hw210_lock(bool on);
+bool chihiro_hw210_card_in(unsigned channel);
+void chihiro_hw210_outputs(uint8_t bank);
 
 /* Called every millisecond: a pushed card the game didn't lock springs
  * back out. */
@@ -56,6 +57,6 @@ void chihiro_hw210_tick(void);
 /* The card button. With the drawer empty, pushes in the card in path ("" a
  * blank card); a pushed card that isn't locked yet is taken back. Returns
  * what happened, for the log. */
-const char *chihiro_hw210_button(const char *path);
+const char *chihiro_hw210_button(unsigned channel, const char *path);
 
 #endif

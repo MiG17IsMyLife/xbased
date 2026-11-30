@@ -36,7 +36,8 @@ void nc_chihiro_board_input(const NcChihiroInput *in);
 
 typedef struct NcChihiroAim {
     uint16_t x, y;              /* 0 .. 65535, origin at the upper left */
-    bool onscreen, trigger, auxiliary, pedal, start;
+    bool onscreen, trigger, auxiliary, secondary, start;  /* secondary: pedal or shot selector */
+    bool card;                 /* Ghost Squad's player 1 card button */
 } NcChihiroAim;
 
 void nc_chihiro_board_aim(unsigned player, const NcChihiroAim *aim);

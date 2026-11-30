@@ -1,9 +1,8 @@
 /*
  * Chihiro baseboard SC device (baseboard.h): two serial ports (UARTs).
  *
- *   channel 0  card reader (38,400 baud)
- *   channel 1  the game's drive board (drive.h), 31,250 baud, or Gundam's
- *              IC card reader (hw210.h)
+ *   channel 0  magnetic card reader, or Ghost Squad's second IC reader
+ *   channel 1  the game's drive board (drive.h) or first IC reader (hw210.h)
  *
  * SC vendor requests:
  *   0x1a / 0x1b  receive from channel 0 / 1
@@ -39,12 +38,12 @@ static uint64_t uart_byte_ns(unsigned channel)
  * answer straight away, every 16 ms; the answer it gets is the one to the
  * previous frame, which a real board sent long before.
  */
-static void drive_line_fill(ChihiroUart *uart, uint64_t from_ns)
+static void uart_line_fill(ChihiroUart *uart, unsigned channel, uint64_t from_ns)
 {
     const unsigned cap = sizeof(uart->line);
     uint8_t byte;
     while ((uart->line_tail + 1) % cap != uart->line_head &&
-           (chihiro_hw210_on() ? chihiro_hw210_tx(&byte)
+           (chihiro_hw210_on(channel) ? chihiro_hw210_tx(channel, &byte)
                                : nc_chihiro_drive && nc_chihiro_drive->tx && nc_chihiro_drive->tx(&byte))) {
         uint64_t due = from_ns;
         if (uart->line_head != uart->line_tail) {
@@ -52,14 +51,14 @@ static void drive_line_fill(ChihiroUart *uart, uint64_t from_ns)
             due = last > due ? last : due;
         }
         uart->line[uart->line_tail] = byte;
-        uart->line_due_ns[uart->line_tail] = due + uart_byte_ns(1);
+        uart->line_due_ns[uart->line_tail] = due + uart_byte_ns(channel);
         uart->line_tail = (uart->line_tail + 1) % cap;
     }
 }
 
-static unsigned drive_line_take(ChihiroUart *uart, uint8_t *out, unsigned max, uint64_t now)
+static unsigned uart_line_take(ChihiroUart *uart, unsigned channel, uint8_t *out, unsigned max, uint64_t now)
 {
-    drive_line_fill(uart, now);        /* what the board sent on its own */
+    uart_line_fill(uart, channel, now);        /* what the device sent on its own */
     unsigned n = 0;
     for (; n < max && uart->line_head != uart->line_tail && uart->line_due_ns[uart->line_head] <= now; n++) {
         out[n] = uart->line[uart->line_head];
@@ -83,8 +82,8 @@ static void uart_receive(ChihiroUsbBoard *b, unsigned channel, unsigned count, u
     }
     const uint64_t now = nc_ke_now_ns();
     unsigned n = 0;
-    if (channel) {
-        n = drive_line_take(uart, b->rx[channel], MIN(count, CHIHIRO_USB_PACKET), now);
+    if (channel || chihiro_hw210_on(channel)) {
+        n = uart_line_take(uart, channel, b->rx[channel], MIN(count, CHIHIRO_USB_PACKET), now);
     } else if (now >= uart->tx_until_ns && now >= uart->rx_next_ns) {
         /*
          * The card reader's answer is handed over whole (up to a packet),
@@ -126,16 +125,17 @@ void chihiro_sc_send(ChihiroUsbBoard *b, unsigned channel, const uint8_t *bytes,
     if (uart->tx_until_ns < now) {
         uart->tx_until_ns = now;
     }
+    const bool ic = chihiro_hw210_on(channel);
     for (unsigned i = 0; i < n; i++) {
         uart->tx_until_ns += uart_byte_ns(channel);
-        if (channel) {
-            if (chihiro_hw210_on()) {
-                chihiro_hw210_rx(bytes[i]);
+        if (channel || ic) {
+            if (ic) {
+                chihiro_hw210_rx(channel, bytes[i]);
             } else if (nc_chihiro_drive && nc_chihiro_drive->rx) {
                 nc_chihiro_drive->rx(bytes[i]);
             }
             /* An answer starts once the byte that completed the frame is in. */
-            drive_line_fill(uart, uart->tx_until_ns);
+            uart_line_fill(uart, channel, uart->tx_until_ns);
         } else {
             nc_card_reader_rx(&nc_chihiro_card_reader, bytes[i]);
         }

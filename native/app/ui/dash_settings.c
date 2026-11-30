@@ -448,7 +448,8 @@ static void coin_rows(List *l)
  * Gundam's IC cards (ic_cards.h). */
 static void card_row(List *l)
 {
-    const bool ic = im_cabinet_of(D.cur->g.key) == IM_CAB_GBOS;
+    const ImCabinet cabinet = im_cabinet_of(D.cur->g.key);
+    const bool ic = cabinet == IM_CAB_GBOS || cabinet == IM_CAB_GHOST_SQUAD;
     char filename[NC_CHIHIRO_CARD_NAME_CAP];
     (ic ? nc_chihiro_ic_card_selected : nc_chihiro_card_selected)(filename);
     int delta = 0;
@@ -1835,8 +1836,10 @@ static bool cabinet_key_row(List *l, ImCabinet cabinet, int input, const char *l
 static bool cabinet_gun_rows(List *l, ImCabinet cabinet)
 {
     static const int inputs[] = {
-        IM_CAB_GUN_FIRE, IM_CAB_GUN_RELOAD, IM_CAB_GUN_BUTTON, IM_CAB_VIEW, IM_CAB_START,
-        IM_CAB_GUN_P2_FIRE, IM_CAB_GUN_P2_RELOAD, IM_CAB_GUN_P2_BUTTON, IM_CAB_GUN_P2_PEDAL, IM_CAB_GUN_P2_START,
+        IM_CAB_GUN_FIRE, IM_CAB_GUN_RELOAD, IM_CAB_GUN_BUTTON, IM_CAB_VIEW, IM_CAB_GUN_SHOT_SELECTOR,
+        IM_CAB_START, IM_CAB_CARD,
+        IM_CAB_GUN_P2_FIRE, IM_CAB_GUN_P2_RELOAD, IM_CAB_GUN_P2_BUTTON, IM_CAB_GUN_P2_PEDAL,
+        IM_CAB_GUN_P2_SHOT_SELECTOR, IM_CAB_GUN_P2_START,
     };
     static const int shared[] = {IM_CAB_COIN, IM_CAB_TEST, IM_CAB_SERVICE};
     char aim[96];

@@ -195,17 +195,16 @@ bool chihiro_input_poll(NcJvs *j)
         __atomic_store_n(&g_test_at_ns, host_ns(), __ATOMIC_RELEASE);
     }
 
-    static bool coin_before, card_before;
+    static bool coin_before;
     if (in->coin && !coin_before) {
         j->coin_count[0]++;
     }
     coin_before = in->coin;
-    const bool card_pressed = in->card && !card_before;
-    card_before = in->card;
     j->system_switches = in->test ? 0x80 : 0x00;
     j->player_switches[0][0] = (in->start ? 0x80 : 0) | (in->service ? 0x40 : 0);
     if (nc_chihiro_cabinet_has_guns(g_cabinet)) {
         pthread_mutex_lock(&g_input_lock);
+        const bool gun_card = g_aim[0].card;
         j->player_switches[1][0] = g_aim[1].start ? 0x80 : 0;
         for (unsigned p = 0; p < 2; p++) {
             const NcChihiroAim *aim = &g_aim[p];
@@ -213,14 +212,29 @@ bool chihiro_input_poll(NcJvs *j)
             j->analog[2 * p + 1] = aim->onscreen ? aim->y : 0;
             j->player_switches[p][0] |= (aim->trigger ? 0x02 : 0) | (aim->onscreen ? 0 : 0x01);
             j->player_switches[p][1] = aim->auxiliary ? 0x80 : 0;
-            /* Virtua Cop 3's pedal is the switch after Change Weapon. */
-            if (g_cabinet == NC_CHIHIRO_VCOP3 && aim->pedal) {
+            /* Virtua Cop 3's pedal and Ghost Squad's shot selector. */
+            if (g_cabinet != NC_CHIHIRO_HOTD3 && aim->secondary) {
                 j->player_switches[p][1] |= 0x40;
             }
         }
         pthread_mutex_unlock(&g_input_lock);
+        if (g_cabinet == NC_CHIHIRO_GHOST_SQUAD) {
+            if (chihiro_hw210_card_in(CHIHIRO_HW210_P1)) {
+                j->player_switches[0][1] |= 0x20;
+            }
+            if (chihiro_hw210_card_in(CHIHIRO_HW210_P2)) {
+                j->player_switches[1][1] |= 0x20;
+            }
+            static bool gun_card_before;
+            const bool card_pressed = gun_card && !gun_card_before;
+            gun_card_before = gun_card;
+            return card_pressed;
+        }
         return false;
     }
+    static bool card_before;
+    const bool card_pressed = in->card && !card_before;
+    card_before = in->card;
     if (g_cabinet == NC_CHIHIRO_OLLIE_KING) {
         /* The nose or tail goes down on shift up/down, or with the stick
          * pushed more than halfway forward or back. */
@@ -240,7 +254,7 @@ bool chihiro_input_poll(NcJvs *j)
         const int16_t lx = (int16_t)(in->steering - 0x8000);
         j->player_switches[0][0] |= gbos_lever(lx, in->pitch, in->brake > 0x8000, in->shift_down);
         j->player_switches[1][0] = gbos_lever(in->right_x, in->right_y, in->gas > 0x8000, in->shift_up);
-        j->player_switches[0][1] = chihiro_hw210_card_in() ? 0x80 : 0;
+        j->player_switches[0][1] = chihiro_hw210_card_in(CHIHIRO_HW210_P1) ? 0x80 : 0;
         j->player_switches[1][1] = 0;
         j->analog[0] = 0;
         j->analog[1] = in->view ? 0xFFFF : 0;

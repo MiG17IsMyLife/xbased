@@ -11,6 +11,7 @@
 #define NATIVE_DEV_CHIHIRO_BOARD_INT_H
 
 #include "baseboard.h"
+#include "native/core/chihiro_boot.h"
 #include "native/dev/chihiro/storage.h"
 
 /* cards.c: takes the game's card folders and resets the reader. */
@@ -20,9 +21,8 @@ void chihiro_cards_init(const NcChihiroStorage *storage);
  * or takes back one still sticking out of the slot. */
 void chihiro_cards_button(void);
 
-/* ic_cards.c: the same for Gundam's IC card drawer (hw210.h); on says the
- * cabinet has one. */
-void chihiro_ic_cards_init(const NcChihiroStorage *storage, bool on);
+/* ic_cards.c: the same for cabinets with HW210 IC card drawers. */
+void chihiro_ic_cards_init(const NcChihiroStorage *storage, NcChihiroCabinet cabinet);
 void chihiro_ic_cards_button(void);
 
 /* backup.c: loads the settings and SRAM from save (NULL or "": no file). */

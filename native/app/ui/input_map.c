@@ -254,6 +254,8 @@ const ImCabinetControl im_cabinet_controls[IM_CAB_INPUTS] = {
     [IM_CAB_GUN_P2_RELOAD] = {S_CH_GUN_RELOAD, "chihiro.bind.gun.p2.reload", IM_LT, .player = 1},
     [IM_CAB_GUN_P2_BUTTON] = {S_CH_GUN_BUTTON, "chihiro.bind.gun.p2.button", IM_A, .player = 1},
     [IM_CAB_GUN_P2_PEDAL]  = {S_CH_PEDAL,      "chihiro.bind.gun.p2.pedal", IM_B, .player = 1},
+    [IM_CAB_GUN_SHOT_SELECTOR] = {S_CH_GUN_SHOT_SELECTOR, "chihiro.bind.gun.shot_selector", IM_B},
+    [IM_CAB_GUN_P2_SHOT_SELECTOR] = {S_CH_GUN_SHOT_SELECTOR, "chihiro.bind.gun.p2.shot_selector", IM_B, .player = 1},
 };
 
 ImCabinet im_cabinet_of(const char *key)
@@ -280,7 +282,12 @@ bool im_cabinet_has_wheel(ImCabinet cabinet)
 bool im_cabinet_has(ImCabinet cabinet, int input)
 {
     if (input >= IM_CAB_GUN_FIRE) {
-        return im_cabinet_has_guns(cabinet) && (input != IM_CAB_GUN_P2_PEDAL || cabinet == IM_CAB_VCOP3);
+        switch (input) {
+        case IM_CAB_GUN_P2_PEDAL: return cabinet == IM_CAB_VCOP3;
+        case IM_CAB_GUN_SHOT_SELECTOR:
+        case IM_CAB_GUN_P2_SHOT_SELECTOR: return cabinet == IM_CAB_GHOST_SQUAD;
+        default: return im_cabinet_has_guns(cabinet);
+        }
     }
     if (cabinet == IM_CAB_OLLIE_KING) {
         return input != IM_CAB_ACCEL && input != IM_CAB_BRAKE && input != IM_CAB_CARD;
@@ -290,7 +297,8 @@ bool im_cabinet_has(ImCabinet cabinet, int input)
     }
     if (!im_cabinet_has_wheel(cabinet)) {
         return input == IM_CAB_START || input == IM_CAB_COIN || input == IM_CAB_TEST || input == IM_CAB_SERVICE ||
-               (cabinet == IM_CAB_VCOP3 && input == IM_CAB_VIEW);
+               (cabinet == IM_CAB_VCOP3 && input == IM_CAB_VIEW) ||
+               (cabinet == IM_CAB_GHOST_SQUAD && input == IM_CAB_CARD);
     }
     return cabinet == IM_CAB_MAXIMUM_TUNE || (input != IM_CAB_INTRUDE && input != IM_CAB_CARD);
 }
@@ -304,6 +312,9 @@ enum UiStr im_cabinet_label(ImCabinet cabinet, int input)
         if (input == IM_CAB_GUN_BUTTON || input == IM_CAB_GUN_P2_BUTTON) {
             return S_CH_GUN_CHANGE;
         }
+    }
+    if (cabinet == IM_CAB_GHOST_SQUAD && (input == IM_CAB_GUN_BUTTON || input == IM_CAB_GUN_P2_BUTTON)) {
+        return S_CH_GUN_ACTION;
     }
     if (cabinet == IM_CAB_CRAZY_TAXI) {
         switch (input) {
@@ -424,6 +435,11 @@ static void gear_binding_key(int input, char *out, size_t n)
     snprintf(out, n, "chihiro.bind.gear%d", input - IM_CAB_GEAR(0));
 }
 
+static int cabinet_slot(ImCabinet cabinet, int input)
+{
+    return cabinet == IM_CAB_GHOST_SQUAD && input == IM_CAB_CARD ? IM_X : im_cabinet_controls[input].slot;
+}
+
 static void cabinet_binding(const Config *global, const Config *game, ImCabinet cabinet, int input, SDL_Keycode *key,
                             int *pad)
 {
@@ -436,10 +452,11 @@ static void cabinet_binding(const Config *global, const Config *game, ImCabinet 
         return;
     }
     const ImCabinetControl *control = &im_cabinet_controls[input];
+    const int slot = cabinet_slot(cabinet, input);
     const Config *legacy = cfg_bool(game, "map.custom", false) ? game : global;
-    if (cabinet == IM_CAB_VCOP3 || (input >= IM_CAB_GUN_FIRE && control->player == 0)) {
-        *key = control->player == 0 ? k_kb_def[control->slot] : SDLK_UNKNOWN;
-        *pad = k_pad_def[control->slot];
+    if (cabinet == IM_CAB_VCOP3 || cabinet == IM_CAB_GHOST_SQUAD || (input >= IM_CAB_GUN_FIRE && control->player == 0)) {
+        *key = control->player == 0 ? k_kb_def[slot] : SDLK_UNKNOWN;
+        *pad = k_pad_def[slot];
         if (control->key) {
             *key = control->key;
         }
@@ -447,9 +464,9 @@ static void cabinet_binding(const Config *global, const Config *game, ImCabinet 
         *key = control->key;
         *pad = 0;                  /* the Xbox A slot previously had no cabinet function */
     } else {
-        parse(legacy, control->player, control->slot, key, pad);
+        parse(legacy, control->player, slot, key, pad);
         char name[48];
-        map_key(control->player, control->slot, name, sizeof(name));
+        map_key(control->player, slot, name, sizeof(name));
         if (control->key && !cfg_get(legacy, name)) {
             *key = control->key;
         }
@@ -519,7 +536,7 @@ void im_cabinet_path(ImCabinet cabinet, char *out, size_t n)
 {
     static const char *const names[] = {
         [IM_CAB_MAXIMUM_TUNE] = "MAXIMUM_TUNE", [IM_CAB_OUTRUN] = "OUTRUN", [IM_CAB_CRAZY_TAXI] = "CRAZY_TAXI",
-        [IM_CAB_HOTD3] = "HOTD3", [IM_CAB_VCOP3] = "VCOP3",
+        [IM_CAB_HOTD3] = "HOTD3", [IM_CAB_VCOP3] = "VCOP3", [IM_CAB_GHOST_SQUAD] = "GHOST_SQUAD",
         [IM_CAB_OLLIE_KING] = "OLLIE_KING", [IM_CAB_GBOS] = "GBOS",
     };
     const char *name = (unsigned)cabinet < SDL_arraysize(names) && names[cabinet] ? names[cabinet] : "OTHER";
@@ -668,7 +685,7 @@ void im_resolve_cabinet(ImMap *m, const Config *global, const Config *game, ImCa
             continue;
         }
         const ImCabinetControl *control = &im_cabinet_controls[i];
-        const int p = control->player, slot = control->slot;
+        const int p = control->player, slot = cabinet_slot(cabinet, i);
         cabinet_binding(global, game, cabinet, i, &m->key[p][slot], &m->pad[p][slot]);
     }
     for (int gear = 1; gear <= 6; gear++) {

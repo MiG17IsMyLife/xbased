@@ -56,6 +56,7 @@ typedef enum {
     NC_CHIHIRO_CRAZY_TAXI,      /* D/R lever and JUMP, a sprung wheel (no motor) */
     NC_CHIHIRO_HOTD3,          /* two JVS aiming devices */
     NC_CHIHIRO_VCOP3,          /* two JVS aiming devices with foot pedals */
+    NC_CHIHIRO_GHOST_SQUAD,    /* two guns with action and shot selector switches */
     NC_CHIHIRO_OLLIE_KING,      /* a tilting skateboard deck */
     NC_CHIHIRO_GBOS,            /* two sticks, a pedal and a card reader */
 } NcChihiroCabinet;

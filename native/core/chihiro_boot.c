@@ -131,6 +131,7 @@ static const struct {
     {"SBFY", "SBFY", "Crazy Taxi High Roller", NC_CHIHIRO_CRAZY_TAXI, true},
     {"SBFN", "SBFN", "The House of the Dead III", NC_CHIHIRO_HOTD3, true},
     {"SBFZ", "SBFZ", "Virtua Cop 3", NC_CHIHIRO_VCOP3},
+    {"SBHU", "SBHU", "Ghost Squad", NC_CHIHIRO_GHOST_SQUAD},
     {"SBHF", "SBHF", "Ollie King", NC_CHIHIRO_OLLIE_KING},
     /* SBJK Needs network board firmware 12.09, its check (gs.xbe 0x64999) wants a minor version of 9 or more, so 13.05 fails with Error 14. */
     {"SBJK", "SBJK", "Gundam Battle Operating Simulator", NC_CHIHIRO_GBOS, false, 0x1209},
@@ -163,7 +164,7 @@ NcChihiroCabinet nc_chihiro_cabinet(const char *game_id)
 
 bool nc_chihiro_cabinet_has_guns(NcChihiroCabinet cabinet)
 {
-    return cabinet == NC_CHIHIRO_HOTD3 || cabinet == NC_CHIHIRO_VCOP3;
+    return cabinet == NC_CHIHIRO_HOTD3 || cabinet == NC_CHIHIRO_VCOP3 || cabinet == NC_CHIHIRO_GHOST_SQUAD;
 }
 
 bool nc_chihiro_type1_media(const char *game_id)
@@ -441,15 +442,17 @@ static const char *read_boot_id(int fd, NcChihiroBoot *game)
         game->test_executable[0] = 0;
     }
     memcpy(game->game_id, data + GAME_ID, 4);
+    const uint8_t *date = (const uint8_t *)data + BUILD_DATE;
+    const unsigned year = date[0] | (unsigned)date[1] << 8;
     if (!memcmp(game->game_id, "SBFZ", 4)) {
         /* Both discs use the same name and game ID. The build dates identify the revisions. */
-        const uint8_t *date = (const uint8_t *)data + BUILD_DATE;
-        const unsigned year = date[0] | (unsigned)date[1] << 8;
         if (year == 2003 && date[2] == 2 && date[3] == 26) {
             game->revision = 'A';        /* GDX-0003A */
         } else if (year == 2003 && date[2] == 5 && date[3] == 21) {
             game->revision = 'B';        /* GDX-0003B */
         }
+    } else if (!memcmp(game->game_id, "SBHU", 4) && year == 2004 && date[2] == 12 && date[3] == 6) {
+        game->revision = 'A';           /* GDX-0012A */
     }
     return NULL;
 }

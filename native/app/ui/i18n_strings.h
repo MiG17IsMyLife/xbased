@@ -495,6 +495,8 @@ X(S_CH_GUN_FIRE, "Fire", "Disparar", "Tirer", "Schießen", "Spara", "Atirar", "�
 X(S_CH_GUN_RELOAD, "Reload", "Recargar", "Recharger", "Nachladen", "Ricarica", "Recarregar", "Перезарядка", "Przeładowanie", "リロード", "装弹", "재장전")
 X(S_CH_GUN_BUTTON, "Gun button", "Botón de la pistola", "Bouton du pistolet", "Pistolentaste", "Pulsante della pistola", "Botão da pistola", "Кнопка пистолета", "Przycisk pistoletu", "ガンボタン", "枪按钮", "총 버튼")
 X(S_CH_GUN_CHANGE, "Change weapon", "Cambiar de arma", "Changer d’arme", "Waffe wechseln", "Cambia arma", "Trocar de arma", "Смена оружия", "Zmiana broni", "武器切替", "切换武器", "무기 변경")
+X(S_CH_GUN_ACTION, "Action", "Acción", "Action", "Aktion", "Azione", "Ação", "Действие", "Akcja", "アクション", "动作", "액션")
+X(S_CH_GUN_SHOT_SELECTOR, "Shot selector", "Modo de disparo", "Mode de tir", "Feuermodus", "Modalità di fuoco", "Modo de disparo", "Режим стрельбы", "Tryb ognia", "射撃モード切替", "射击模式切换", "사격 모드 변경")
 X(S_CH_INTRUDE, "Intrude", "Aceptar desafíos", "Accepter les défis", "Herausforderungen annehmen", "Accetta sfide", "Aceitar desafios", "Принимать вызовы", "Przyjmuj wyzwania", "乱入切替", "乱入切换", "난입 전환")
 X(S_CH_COIN, "Insert coin", "Insertar moneda", "Insérer une pièce", "Münze einwerfen", "Inserisci moneta", "Inserir moeda", "Вставить монету", "Wrzuć monetę", "コイン投入", "投币", "동전 투입")
 X(S_CH_CARD, "Insert or remove card", "Insertar o retirar tarjeta", "Insérer ou retirer la carte", "Karte einstecken oder entnehmen", "Inserisci o rimuovi la tessera", "Inserir ou retirar cartão", "Вставить или вынуть карту", "Włóż lub wyjmij kartę", "カード挿入・取り出し", "插卡或取卡", "카드 삽입·꺼내기")

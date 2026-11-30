@@ -5,6 +5,7 @@
  * chihiro_game_name_of in hw/xbox/chihiro/chihiro.c, 98fbd75):
  *   0x00  "BTID"
  *   0x20  media type, "XBAM"
+ *   0x28  build date, little-endian year followed by month and day
  *   0x30  game ID, 4 characters
  *   0xA0  game XBE path, 32 bytes, zero-terminated
  *   0xC0  test menu XBE path, 32 bytes, zero-terminated
@@ -12,8 +13,6 @@
 #include "native/core/chihiro_boot.h"
 #include "native/core/chihiro_gdrom.h"
 #include "native/core/fold_image.h"
-
-#include <stdint.h>
 
 #include <dirent.h>
 #include <fcntl.h>
@@ -131,6 +130,7 @@ static const struct {
     {"SBJE", "SBJE", "OutRun 2 Special Tours", NC_CHIHIRO_OUTRUN},
     {"SBFY", "SBFY", "Crazy Taxi High Roller", NC_CHIHIRO_CRAZY_TAXI, true},
     {"SBFN", "SBFN", "The House of the Dead III", NC_CHIHIRO_HOTD3, true},
+    {"SBFZ", "SBFZ", "Virtua Cop 3", NC_CHIHIRO_VCOP3},
     {"SBHF", "SBHF", "Ollie King", NC_CHIHIRO_OLLIE_KING},
     /* SBJK Needs network board firmware 12.09, its check (gs.xbe 0x64999) wants a minor version of 9 or more, so 13.05 fails with Error 14. */
     {"SBJK", "SBJK", "Gundam Battle Operating Simulator", NC_CHIHIRO_GBOS, false, 0x1209},
@@ -159,6 +159,11 @@ NcChihiroCabinet nc_chihiro_cabinet(const char *game_id)
 {
     const int i = game_of_id(game_id);
     return i < 0 ? NC_CHIHIRO_MAXIMUM_TUNE : k_games[i].cabinet;
+}
+
+bool nc_chihiro_cabinet_has_guns(NcChihiroCabinet cabinet)
+{
+    return cabinet == NC_CHIHIRO_HOTD3 || cabinet == NC_CHIHIRO_VCOP3;
 }
 
 bool nc_chihiro_type1_media(const char *game_id)
@@ -409,7 +414,7 @@ static bool boot_executable(const char field[32], char out[32])
 
 static const char *read_boot_id(int fd, NcChihiroBoot *game)
 {
-    enum { MEDIA_TYPE = 0x20, GAME_ID = 0x30, EXECUTABLE = 0xA0, TEST_EXECUTABLE = 0xC0 };
+    enum { MEDIA_TYPE = 0x20, BUILD_DATE = 0x28, GAME_ID = 0x30, EXECUTABLE = 0xA0, TEST_EXECUTABLE = 0xC0 };
     char data[TEST_EXECUTABLE + sizeof(game->executable)];
     memset(game, 0, sizeof(*game));
     if (fd < 0) {
@@ -436,6 +441,16 @@ static const char *read_boot_id(int fd, NcChihiroBoot *game)
         game->test_executable[0] = 0;
     }
     memcpy(game->game_id, data + GAME_ID, 4);
+    if (!memcmp(game->game_id, "SBFZ", 4)) {
+        /* Both discs use the same name and game ID. The build dates identify the revisions. */
+        const uint8_t *date = (const uint8_t *)data + BUILD_DATE;
+        const unsigned year = date[0] | (unsigned)date[1] << 8;
+        if (year == 2003 && date[2] == 2 && date[3] == 26) {
+            game->revision = 'A';        /* GDX-0003A */
+        } else if (year == 2003 && date[2] == 5 && date[3] == 21) {
+            game->revision = 'B';        /* GDX-0003B */
+        }
+    }
     return NULL;
 }
 

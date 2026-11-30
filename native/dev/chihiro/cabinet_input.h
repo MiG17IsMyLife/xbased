@@ -36,7 +36,7 @@ void nc_chihiro_board_input(const NcChihiroInput *in);
 
 typedef struct NcChihiroAim {
     uint16_t x, y;              /* 0 .. 65535, origin at the upper left */
-    bool onscreen, trigger, auxiliary, start;
+    bool onscreen, trigger, auxiliary, pedal, start;
 } NcChihiroAim;
 
 void nc_chihiro_board_aim(unsigned player, const NcChihiroAim *aim);

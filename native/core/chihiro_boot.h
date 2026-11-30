@@ -11,6 +11,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #define NC_CHIHIRO_BOOT_MAGIC "BTID"     /* boot.id's first 4 bytes */
 #define NC_CHIHIRO_RAM (128u << 20)        /* a Chihiro has 128 MB of RAM */
@@ -19,6 +20,7 @@
 
 typedef struct NcChihiroBoot {
     const char *title;        /* the game's name */
+    char revision;            /* a known disc revision letter, or 0 */
     char executable[32];      /* the XBE to start, relative to the game folder */
     char game_executable[32]; /* boot.id names two XBEs: the game ... */
     char test_executable[32]; /* ... and its test menu ("" if none) */
@@ -53,6 +55,7 @@ typedef enum {
     NC_CHIHIRO_OUTRUN,          /* up/down shift lever, Sega servo drive board */
     NC_CHIHIRO_CRAZY_TAXI,      /* D/R lever and JUMP, a sprung wheel (no motor) */
     NC_CHIHIRO_HOTD3,          /* two JVS aiming devices */
+    NC_CHIHIRO_VCOP3,          /* two JVS aiming devices with foot pedals */
     NC_CHIHIRO_OLLIE_KING,      /* a tilting skateboard deck */
     NC_CHIHIRO_GBOS,            /* two sticks, a pedal and a card reader */
 } NcChihiroCabinet;
@@ -60,6 +63,7 @@ typedef enum {
 /* The cabinet for a game ID ("SBFY"), Maximum Tune's for one xbased
  * doesn't know. */
 NcChihiroCabinet nc_chihiro_cabinet(const char *game_id);
+bool nc_chihiro_cabinet_has_guns(NcChihiroCabinet cabinet);
 
 /* True if the game shipped on a Type-1 media board (the FPGA one) and
  * won't talk to the Type-3 (ASIC) the others use. */

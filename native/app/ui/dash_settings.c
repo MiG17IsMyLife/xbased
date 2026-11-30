@@ -1817,12 +1817,57 @@ static void controls_own(void)
     dash_save_cfg();
 }
 
+static bool cabinet_key_row(List *l, ImCabinet cabinet, int input, const char *label)
+{
+    char value[96];
+    im_cabinet_binding_name(&D.global, &D.game, cabinet, input, value, sizeof(value));
+    if (list_row(l, label, value, NULL)) {
+        D.remap_target = input;
+        D.remap_since = ui_time();
+        dash_push(SCR_REMAP);
+    }
+    if (list_selected(l) && D.in.x) {
+        im_cabinet_bind(&D.game, &D.global, cabinet, input, SDLK_UNKNOWN, -1, 0);
+    }
+    return list_selected(l);
+}
+
+static bool cabinet_gun_rows(List *l, ImCabinet cabinet)
+{
+    static const int inputs[] = {
+        IM_CAB_GUN_FIRE, IM_CAB_GUN_RELOAD, IM_CAB_GUN_BUTTON, IM_CAB_VIEW, IM_CAB_START,
+        IM_CAB_GUN_P2_FIRE, IM_CAB_GUN_P2_RELOAD, IM_CAB_GUN_P2_BUTTON, IM_CAB_GUN_P2_PEDAL, IM_CAB_GUN_P2_START,
+    };
+    static const int shared[] = {IM_CAB_COIN, IM_CAB_TEST, IM_CAB_SERVICE};
+    char aim[96];
+    snprintf(aim, sizeof(aim), "%s / %s", T(S_MOUSE_STICK), T(S_IN_LSTICK));
+    bool binding = false;
+    for (int p = 0; p < 2; p++) {
+        char heading[64];
+        snprintf(heading, sizeof(heading), "%s %d", T(S_PLAYER), p + 1);
+        list_heading(l, heading);
+        list_row_fixed(l, T(S_CH_GUN_AIM), p == 0 ? aim : T(S_IN_LSTICK), NULL);
+        for (size_t i = 0; i < SDL_arraysize(inputs); i++) {
+            const int input = inputs[i];
+            if (im_cabinet_controls[input].player == p && im_cabinet_has(cabinet, input)) {
+                binding |= cabinet_key_row(l, cabinet, input, T(im_cabinet_label(cabinet, input)));
+            }
+        }
+    }
+    list_heading(l, T(S_CH_KEYS_PADS));
+    for (size_t i = 0; i < SDL_arraysize(shared); i++) {
+        const int input = shared[i];
+        binding |= cabinet_key_row(l, cabinet, input, T(im_cabinet_label(cabinet, input)));
+    }
+    return binding;
+}
+
 static void cabinet_controls(void)
 {
     cabinet_edit_begin();
     draw_header(T(S_CH_CONTROLS), D.cur->g.title);
     List l;
-    list_begin(&l, 74, 150, ui_w() - 148, ui_h() - 244, 52);
+    list_begin(&l, 74, 150, ui_w() - 148, dash_list_h(150, 48), 48);
     const ImCabinet cabinet = im_cabinet_of(D.cur->g.key);
     bool slider = false, binding = false;
 
@@ -1896,36 +1941,20 @@ static void cabinet_controls(void)
         }
     }
 
-    list_heading(&l, T(S_CH_KEYS_PADS));
-    for (int input = 0; input < IM_CAB_INPUTS; input++) {
-        if (!im_cabinet_has(cabinet, input)) {
-            continue;
-        }
-        char value[96];
-        im_cabinet_binding_name(&D.global, &D.game, input, value, sizeof(value));
-        if (list_row(&l, T(im_cabinet_label(cabinet, input)), value, NULL)) {
-            D.remap_target = input;
-            D.remap_since = ui_time();
-            dash_push(SCR_REMAP);
-        }
-        binding |= list_selected(&l);
-        if (list_selected(&l) && D.in.x) {
-            im_cabinet_bind(&D.game, &D.global, input, SDLK_UNKNOWN, -1, 0);
+    if (im_cabinet_has_guns(cabinet)) {
+        binding |= cabinet_gun_rows(&l, cabinet);
+    } else {
+        list_heading(&l, T(S_CH_KEYS_PADS));
+        for (int input = 0; input < IM_CAB_INPUTS; input++) {
+            if (im_cabinet_has(cabinet, input)) {
+                binding |= cabinet_key_row(&l, cabinet, input, T(im_cabinet_label(cabinet, input)));
+            }
         }
     }
     for (int gear = 1; im_cabinet_has_gears(cabinet) && gear <= 6; gear++) {
-        char label[48], value[96];
+        char label[48];
         snprintf(label, sizeof(label), T(S_CH_GEAR), gear);
-        im_cabinet_binding_name(&D.global, &D.game, IM_CAB_GEAR(gear), value, sizeof(value));
-        if (list_row(&l, label, value, NULL)) {
-            D.remap_target = IM_CAB_GEAR(gear);
-            D.remap_since = ui_time();
-            dash_push(SCR_REMAP);
-        }
-        binding |= list_selected(&l);
-        if (list_selected(&l) && D.in.x) {
-            im_cabinet_bind(&D.game, &D.global, IM_CAB_GEAR(gear), SDLK_UNKNOWN, -1, 0);
-        }
+        binding |= cabinet_key_row(&l, cabinet, IM_CAB_GEAR(gear), label);
     }
     if (im_cabinet_has_wheel(cabinet) && list_row(&l, T(S_CH_TUNING), NULL, NULL)) {
         dash_push(SCR_CABINET_TUNING);
@@ -2365,12 +2394,13 @@ void scr_remap(void)
     const bool gear = IM_CAB_IS_GEAR(D.remap_target);
     const bool hotkey = D.remap_target >= 1000 && !gear;
     const bool cabinet = D.editing_game && cur_chihiro() && !hotkey;
+    const ImCabinet type = cabinet ? im_cabinet_of(D.cur->g.key) : IM_CAB_OUTRUN;
     char gear_label[48];
     snprintf(gear_label, sizeof(gear_label), T(S_CH_GEAR), D.remap_target - IM_CAB_GEAR(0));
     const char *what = wheel     ? g_wheel_capture.label
                        : gear    ? gear_label
                        : hotkey  ? T(im_hotkey_label(D.remap_target - 1000))
-                       : cabinet ? T(im_cabinet_label(im_cabinet_of(D.cur->g.key), D.remap_target))
+                       : cabinet ? T(im_cabinet_label(type, D.remap_target))
                                  : im_input_label(D.remap_target);
     const char *prompt = T(S_PRESS_INPUT);
     if (wheel) {
@@ -2397,10 +2427,11 @@ void scr_remap(void)
     } else if (wheel) {
         done = done || D.in.rclick || wheel_capture_input();
     } else if (cabinet) {
-        const bool mouse = D.in.mouse_button >= SDL_BUTTON_LEFT && D.in.mouse_button <= SDL_BUTTON_X2;
+        const bool pointer = gear || im_cabinet_controls[D.remap_target].player == 0;
+        const bool mouse = pointer && D.in.mouse_button >= SDL_BUTTON_LEFT && D.in.mouse_button <= SDL_BUTTON_X2;
         const SDL_Keycode key = k ? k : mouse ? (SDL_Keycode)(IM_KEY_MOUSE | (unsigned)D.in.mouse_button) : SDLK_UNKNOWN;
         if (key || D.in.pad_button >= 0 || D.in.pad_axis) {
-            im_cabinet_bind(c, &D.global, D.remap_target, key, D.in.pad_button, D.in.pad_axis);
+            im_cabinet_bind(c, &D.global, type, D.remap_target, key, D.in.pad_button, D.in.pad_axis);
             done = true;
         }
     } else if (hotkey && modifier) {

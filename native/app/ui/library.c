@@ -470,6 +470,11 @@ static void cache_file(char *out, size_t n)
     snprintf(out, n, "%s/library.txt", d);
 }
 
+static const char *chihiro_cache_title_version(const char *game_id)
+{
+    return nc_chihiro_cabinet(game_id) == NC_CHIHIRO_VCOP3 ? ":4" : ":3";
+}
+
 /* path in one of the folders, or one of the files */
 static int under(const ScanArgs *a, const char *path)
 {
@@ -543,8 +548,8 @@ static void cache_load(const ScanArgs *a, const bool *there)
         if (chihiro) {
             /* The suffix records the title format version, not part of the settings key. */
             snprintf(g->key, sizeof(g->key), "CH-%.4s-%08X", board, g->disc_sig);
-            if (board_len != 6 || memcmp(board + 4, ":3", 2)) {
-                e->mtime = -1;    /* titles from an older format: read again (:3 names builds, "Ver.B") */
+            if (board_len != 6 || memcmp(board + 4, chihiro_cache_title_version(board), 2)) {
+                e->mtime = -1;    /* read titles from an older format again */
             }
         } else {
             snprintf(g->key, sizeof(g->key), "%08X.%u", g->title_id, g->version);
@@ -584,9 +589,11 @@ static void cache_save(const ScanArgs *a)
                 continue;
             }
         }
+        const char *board = g->g.chihiro ? g->g.key + 3 : "-";
+        const char *version = g->g.chihiro ? chihiro_cache_title_version(board) : "";
         fprintf(f, "%s\t%lld\t%lld\t%08X\t%u\t%u\t%d\t%08X\t%s\t%.4s%s\n", g->g.path, (long long)g->g.size,
                 (long long)g->mtime, g->g.title_id, g->g.version, g->g.regions, g->g.year, g->g.disc_sig,
-                g->orig[0] ? g->orig : g->g.title, g->g.chihiro ? g->g.key + 3 : "-", g->g.chihiro ? ":3" : "");
+                g->orig[0] ? g->orig : g->g.title, board, version);
     }
     SDL_UnlockMutex(L.mu);
     const bool ok = fclose(f) == 0;

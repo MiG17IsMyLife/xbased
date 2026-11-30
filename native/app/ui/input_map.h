@@ -103,6 +103,8 @@ enum {
     IM_CAB_LEFT, IM_CAB_RIGHT, IM_CAB_ACCEL, IM_CAB_BRAKE,
     IM_CAB_SHIFT_UP, IM_CAB_SHIFT_DOWN, IM_CAB_START, IM_CAB_VIEW, IM_CAB_INTRUDE,
     IM_CAB_COIN, IM_CAB_CARD, IM_CAB_TEST, IM_CAB_SERVICE,
+    IM_CAB_GUN_FIRE, IM_CAB_GUN_RELOAD, IM_CAB_GUN_BUTTON,
+    IM_CAB_GUN_P2_START, IM_CAB_GUN_P2_FIRE, IM_CAB_GUN_P2_RELOAD, IM_CAB_GUN_P2_BUTTON, IM_CAB_GUN_P2_PEDAL,
     IM_CAB_INPUTS
 };
 typedef struct ImCabinetControl {
@@ -112,6 +114,7 @@ typedef struct ImCabinetControl {
     SDL_Keycode key;               /* optional cabinet-specific default */
     const char *wheel_button;
     int wheel_default;             /* 1-based; 0 unassigned */
+    int player;                    /* 0 for player 1, 1 for player 2 */
 } ImCabinetControl;
 extern const ImCabinetControl im_cabinet_controls[IM_CAB_INPUTS];
 
@@ -122,6 +125,7 @@ typedef enum {
     IM_CAB_OUTRUN = NC_CHIHIRO_OUTRUN,
     IM_CAB_CRAZY_TAXI = NC_CHIHIRO_CRAZY_TAXI,
     IM_CAB_HOTD3 = NC_CHIHIRO_HOTD3,
+    IM_CAB_VCOP3 = NC_CHIHIRO_VCOP3,
     IM_CAB_OLLIE_KING = NC_CHIHIRO_OLLIE_KING,
     IM_CAB_GBOS = NC_CHIHIRO_GBOS,
 } ImCabinet;
@@ -129,6 +133,7 @@ ImCabinet im_cabinet_of(const char *key_or_game_id);
 /* False for a control the cabinet doesn't have (OutRun 2 and Crazy Taxi:
  * no card reader, no intrude button). */
 bool im_cabinet_has(ImCabinet cabinet, int input);
+bool im_cabinet_has_guns(ImCabinet cabinet);
 bool im_cabinet_has_wheel(ImCabinet cabinet);
 /* The control's name on that cabinet (Crazy Taxi: D, R and JUMP; Ollie
  * King: the deck and its LEFT/RIGHT buttons; Gundam: its levers). */
@@ -177,10 +182,11 @@ uint16_t im_cabinet_pedal_value(int value, int rest, ImPedalDirection direction)
 #define IM_CAB_GEAR(gear) (2000 + (gear))
 #define IM_CAB_IS_GEAR(input) ((input) > 2000 && (input) <= 2006)
 
-void im_cabinet_binding_name(const Config *global, const Config *game, int input, char *out, size_t n);
+void im_cabinet_binding_name(const Config *global, const Config *game, ImCabinet cabinet, int input, char *out, size_t n);
 /* A keyboard key, a gamepad button or signed axis changes its own assignment.
  * With SDLK_UNKNOWN, -1 and 0 respectively, both assignments are cleared. */
-void im_cabinet_bind(Config *game, const Config *global, int input, SDL_Keycode key, int button, int signed_axis);
+void im_cabinet_bind(Config *game, const Config *global, ImCabinet cabinet, int input, SDL_Keycode key, int button,
+                     int signed_axis);
 void im_cabinet_reset(Config *game);
 void im_resolve_cabinet(ImMap *m, const Config *global, const Config *game, ImCabinet cabinet);
 /* The gear whose key or pad input is held (keys: NULL for none), 0 none. */

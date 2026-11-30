@@ -291,15 +291,19 @@ static void chihiro_version(const char *root, char *out, size_t size)
     }
 }
 
-static void chihiro_title(const char *root, const char *title, char *out, size_t size)
+static void chihiro_title(const char *root, const NcChihiroBoot *game, char *out, size_t size)
 {
     /* The language assets distinguish releases whose boot.id and XBE
      * certificate region mask are identical. */
     unsigned regions = 0;
     SDL_EnumerateDirectory(root, chihiro_data, &regions);
     char version[33];
-    chihiro_version(root, version, sizeof(version));
-    snprintf(out, size, "%s%s%s", title, version,
+    if (game->revision) {
+        snprintf(version, sizeof(version), " (Rev %c)", game->revision);
+    } else {
+        chihiro_version(root, version, sizeof(version));
+    }
+    snprintf(out, size, "%s%s%s", game->title, version,
              regions == CHIHIRO_JPN ? " (JPN)" : regions == CHIHIRO_EXP ? " (EXP)" : "");
 }
 
@@ -321,7 +325,7 @@ XdGameResult xd_read_game(const char *path, XdGame *g)
     g->chihiro = chihiro;
     const bool folder = chihiro || nc_fold_xbe_path(path, xbe, sizeof(xbe));
     if (chihiro) {
-        chihiro_title(chihiro_root, game.title, g->title, sizeof(g->title));
+        chihiro_title(chihiro_root, &game, g->title, sizeof(g->title));
     } else if (folder) {
         char dir[1024];
         snprintf(dir, sizeof(dir), "%s", xbe);

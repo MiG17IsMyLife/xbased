@@ -193,7 +193,7 @@ bool nc_core_boot(NcCore *c, int disc_fd, const NcBootOptions *boot)
         if (disc_fd >= 0) {
             close(disc_fd);
         }
-        return boot_failed("chihirotest requires an extracted WMMT1 or WMMT2 game folder.");
+        return boot_failed("chihirotest requires a supported Chihiro game with a boot.id file.");
     }
     const bool loadstate = boot->loadstate[0] != '\0';
     const char *chihiro_dir = chihiro.title ? getenv("NC_CHIHIRO_DIR") : NULL;

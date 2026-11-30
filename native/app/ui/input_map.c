@@ -246,6 +246,14 @@ const ImCabinetControl im_cabinet_controls[IM_CAB_INPUTS] = {
     [IM_CAB_CARD]       = {S_CH_CARD,         "chihiro.bind.card", IM_A, SDLK_F4, "chihiro.wheel.card", 35},
     [IM_CAB_TEST]       = {S_CH_TEST,         "chihiro.bind.test", IM_LS, SDLK_F6, "chihiro.wheel.test", 25},
     [IM_CAB_SERVICE]    = {S_CH_SERVICE,      "chihiro.bind.service", IM_RS, SDLK_F7, "chihiro.wheel.service", 38},
+    [IM_CAB_GUN_FIRE]   = {S_CH_GUN_FIRE,     "chihiro.bind.gun.fire", IM_RT, IM_KEY_MOUSE | SDL_BUTTON_LEFT},
+    [IM_CAB_GUN_RELOAD] = {S_CH_GUN_RELOAD,   "chihiro.bind.gun.reload", IM_LT, IM_KEY_MOUSE | SDL_BUTTON_RIGHT},
+    [IM_CAB_GUN_BUTTON] = {S_CH_GUN_BUTTON,   "chihiro.bind.gun.button", IM_A, IM_KEY_MOUSE | SDL_BUTTON_MIDDLE},
+    [IM_CAB_GUN_P2_START]  = {S_CH_START,      "chihiro.bind.gun.p2.start", IM_START, .player = 1},
+    [IM_CAB_GUN_P2_FIRE]   = {S_CH_GUN_FIRE,   "chihiro.bind.gun.p2.fire", IM_RT, .player = 1},
+    [IM_CAB_GUN_P2_RELOAD] = {S_CH_GUN_RELOAD, "chihiro.bind.gun.p2.reload", IM_LT, .player = 1},
+    [IM_CAB_GUN_P2_BUTTON] = {S_CH_GUN_BUTTON, "chihiro.bind.gun.p2.button", IM_A, .player = 1},
+    [IM_CAB_GUN_P2_PEDAL]  = {S_CH_PEDAL,      "chihiro.bind.gun.p2.pedal", IM_B, .player = 1},
 };
 
 ImCabinet im_cabinet_of(const char *key)
@@ -256,18 +264,24 @@ ImCabinet im_cabinet_of(const char *key)
     return (ImCabinet)nc_chihiro_cabinet(key);
 }
 
-/* OutRun 2's cabinet: steering, pedals, a two-way shift lever, START,
- * VIEW CHANGE, coin, TEST and SERVICE. Crazy Taxi's: the same with a D/R
- * lever and a JUMP button on it. Ollie King's: a deck (swing, nose, tail),
- * LEFT/RIGHT buttons, START, coin, TEST and SERVICE, no wheel. Gundam's:
- * two levers (stick, trigger, button), a pedal and a card reader. */
-bool im_cabinet_has_wheel(ImCabinet cabinet)
+bool im_cabinet_has_guns(ImCabinet cabinet)
 {
-    return cabinet != IM_CAB_HOTD3 && cabinet != IM_CAB_OLLIE_KING && cabinet != IM_CAB_GBOS;
+    return nc_chihiro_cabinet_has_guns((NcChihiroCabinet)cabinet);
 }
 
+bool im_cabinet_has_wheel(ImCabinet cabinet)
+{
+    return !im_cabinet_has_guns(cabinet) && cabinet != IM_CAB_OLLIE_KING && cabinet != IM_CAB_GBOS;
+}
+
+/* OutRun 2 has a two-way shift lever and VIEW CHANGE. Crazy Taxi has a
+ * D/R lever and JUMP. Ollie King has a deck and LEFT/RIGHT buttons.
+ * Gundam has two levers, a pedal and a card reader. */
 bool im_cabinet_has(ImCabinet cabinet, int input)
 {
+    if (input >= IM_CAB_GUN_FIRE) {
+        return im_cabinet_has_guns(cabinet) && (input != IM_CAB_GUN_P2_PEDAL || cabinet == IM_CAB_VCOP3);
+    }
     if (cabinet == IM_CAB_OLLIE_KING) {
         return input != IM_CAB_ACCEL && input != IM_CAB_BRAKE && input != IM_CAB_CARD;
     }
@@ -275,13 +289,22 @@ bool im_cabinet_has(ImCabinet cabinet, int input)
         return input != IM_CAB_INTRUDE;
     }
     if (!im_cabinet_has_wheel(cabinet)) {
-        return input == IM_CAB_START || input == IM_CAB_COIN || input == IM_CAB_TEST || input == IM_CAB_SERVICE;
+        return input == IM_CAB_START || input == IM_CAB_COIN || input == IM_CAB_TEST || input == IM_CAB_SERVICE ||
+               (cabinet == IM_CAB_VCOP3 && input == IM_CAB_VIEW);
     }
     return cabinet == IM_CAB_MAXIMUM_TUNE || (input != IM_CAB_INTRUDE && input != IM_CAB_CARD);
 }
 
 enum UiStr im_cabinet_label(ImCabinet cabinet, int input)
 {
+    if (cabinet == IM_CAB_VCOP3) {
+        if (input == IM_CAB_VIEW) {
+            return S_CH_PEDAL;
+        }
+        if (input == IM_CAB_GUN_BUTTON || input == IM_CAB_GUN_P2_BUTTON) {
+            return S_CH_GUN_CHANGE;
+        }
+    }
     if (cabinet == IM_CAB_CRAZY_TAXI) {
         switch (input) {
         case IM_CAB_SHIFT_UP: return S_CH_DRIVE_GEAR;
@@ -401,7 +424,8 @@ static void gear_binding_key(int input, char *out, size_t n)
     snprintf(out, n, "chihiro.bind.gear%d", input - IM_CAB_GEAR(0));
 }
 
-static void cabinet_binding(const Config *global, const Config *game, int input, SDL_Keycode *key, int *pad)
+static void cabinet_binding(const Config *global, const Config *game, ImCabinet cabinet, int input, SDL_Keycode *key,
+                            int *pad)
 {
     if (IM_CAB_IS_GEAR(input)) {
         char name[32];
@@ -413,13 +437,19 @@ static void cabinet_binding(const Config *global, const Config *game, int input,
     }
     const ImCabinetControl *control = &im_cabinet_controls[input];
     const Config *legacy = cfg_bool(game, "map.custom", false) ? game : global;
-    if (input == IM_CAB_CARD) {
+    if (cabinet == IM_CAB_VCOP3 || (input >= IM_CAB_GUN_FIRE && control->player == 0)) {
+        *key = control->player == 0 ? k_kb_def[control->slot] : SDLK_UNKNOWN;
+        *pad = k_pad_def[control->slot];
+        if (control->key) {
+            *key = control->key;
+        }
+    } else if (input == IM_CAB_CARD) {
         *key = control->key;
         *pad = 0;                  /* the Xbox A slot previously had no cabinet function */
     } else {
-        parse(legacy, 0, control->slot, key, pad);
+        parse(legacy, control->player, control->slot, key, pad);
         char name[48];
-        map_key(0, control->slot, name, sizeof(name));
+        map_key(control->player, control->slot, name, sizeof(name));
         if (control->key && !cfg_get(legacy, name)) {
             *key = control->key;
         }
@@ -427,19 +457,20 @@ static void cabinet_binding(const Config *global, const Config *game, int input,
     parse_value(cfg_get(game, control->binding), key, pad);
 }
 
-void im_cabinet_binding_name(const Config *global, const Config *game, int input, char *out, size_t n)
+void im_cabinet_binding_name(const Config *global, const Config *game, ImCabinet cabinet, int input, char *out, size_t n)
 {
     SDL_Keycode key;
     int pad;
-    cabinet_binding(global, game, input, &key, &pad);
+    cabinet_binding(global, game, cabinet, input, &key, &pad);
     binding_name(key, pad, out, n);
 }
 
-void im_cabinet_bind(Config *game, const Config *global, int input, SDL_Keycode key, int button, int signed_axis)
+void im_cabinet_bind(Config *game, const Config *global, ImCabinet cabinet, int input, SDL_Keycode key, int button,
+                     int signed_axis)
 {
     SDL_Keycode current_key;
     int current_pad;
-    cabinet_binding(global, game, input, &current_key, &current_pad);
+    cabinet_binding(global, game, cabinet, input, &current_key, &current_pad);
     if (key) {
         current_key = key;
     } else if (button >= 0) {
@@ -488,7 +519,7 @@ void im_cabinet_path(ImCabinet cabinet, char *out, size_t n)
 {
     static const char *const names[] = {
         [IM_CAB_MAXIMUM_TUNE] = "MAXIMUM_TUNE", [IM_CAB_OUTRUN] = "OUTRUN", [IM_CAB_CRAZY_TAXI] = "CRAZY_TAXI",
-        [IM_CAB_HOTD3] = "HOTD3",
+        [IM_CAB_HOTD3] = "HOTD3", [IM_CAB_VCOP3] = "VCOP3",
         [IM_CAB_OLLIE_KING] = "OLLIE_KING", [IM_CAB_GBOS] = "GBOS",
     };
     const char *name = (unsigned)cabinet < SDL_arraysize(names) && names[cabinet] ? names[cabinet] : "OTHER";
@@ -630,23 +661,33 @@ void im_cabinet_reset(Config *game)
 void im_resolve_cabinet(ImMap *m, const Config *global, const Config *game, ImCabinet cabinet)
 {
     im_resolve(m, global, game);
-    for (int i = 0; i < IM_CAB_INPUTS; i++) {
-        const int slot = im_cabinet_controls[i].slot;
-        cabinet_binding(global, game, i, &m->key[0][slot], &m->pad[0][slot]);
+    const bool guns = im_cabinet_has_guns(cabinet);
+    const int count = guns ? IM_CAB_INPUTS : IM_CAB_GUN_FIRE;
+    for (int i = 0; i < count; i++) {
+        if (guns && !im_cabinet_has(cabinet, i)) {
+            continue;
+        }
+        const ImCabinetControl *control = &im_cabinet_controls[i];
+        const int p = control->player, slot = control->slot;
+        cabinet_binding(global, game, cabinet, i, &m->key[p][slot], &m->pad[p][slot]);
     }
     for (int gear = 1; gear <= 6; gear++) {
-        cabinet_binding(global, game, IM_CAB_GEAR(gear), &m->gear_key[gear - 1], &m->gear_pad[gear - 1]);
+        cabinet_binding(global, game, cabinet, IM_CAB_GEAR(gear), &m->gear_key[gear - 1], &m->gear_pad[gear - 1]);
     }
     /* Steering is a single horizontal axis; Ollie King's stick also tips
      * the deck forward and back, Gundam's moves a lever four ways. */
-    if (cabinet != IM_CAB_OLLIE_KING && cabinet != IM_CAB_GBOS) {
+    if (!guns && cabinet != IM_CAB_OLLIE_KING && cabinet != IM_CAB_GBOS) {
         for (int slot = IM_LUP; slot <= IM_LDOWN; slot++) {
             m->key[0][slot] = SDLK_UNKNOWN;
             m->pad[0][slot] = 0;
         }
     }
     const Config *invert = cfg_get(game, "chihiro.steer.invert") ? game : global;
-    m->linvert = cfg_bool(invert, "chihiro.steer.invert", (m->linvert & 1) != 0) ? 1 : 0;
+    if (guns) {
+        m->mouse_stick = 0;     /* the gun uses the cursor's absolute position */
+    } else {
+        m->linvert = cfg_bool(invert, "chihiro.steer.invert", (m->linvert & 1) != 0) ? 1 : 0;
+    }
 }
 
 static int device_of(const Config *c, int player)

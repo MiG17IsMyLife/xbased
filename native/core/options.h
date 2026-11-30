@@ -10,7 +10,7 @@
  *                    title, its options on as the 1s and 0s say
  *   relaunch         a title's reboot into another of its XBEs
  *   chihiro.real_hw_speed=0|1  pace Chihiro CPU/GPU at boot (off by default)
- *   chihirotest      start the test executable named in a WMMT boot.id
+ *   chihirotest      start the test executable named in a Chihiro boot.id
  *   loadstate=FILE   boot into a savestate (native/state)
  *   mods=FILE        the run's mods and cheats (native/core/mods.h)
  *   version=NAME     the core's version, recorded in savestates

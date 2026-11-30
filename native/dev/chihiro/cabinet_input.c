@@ -204,7 +204,7 @@ bool chihiro_input_poll(NcJvs *j)
     card_before = in->card;
     j->system_switches = in->test ? 0x80 : 0x00;
     j->player_switches[0][0] = (in->start ? 0x80 : 0) | (in->service ? 0x40 : 0);
-    if (g_cabinet == NC_CHIHIRO_HOTD3) {
+    if (nc_chihiro_cabinet_has_guns(g_cabinet)) {
         pthread_mutex_lock(&g_input_lock);
         j->player_switches[1][0] = g_aim[1].start ? 0x80 : 0;
         for (unsigned p = 0; p < 2; p++) {
@@ -213,6 +213,10 @@ bool chihiro_input_poll(NcJvs *j)
             j->analog[2 * p + 1] = aim->onscreen ? aim->y : 0;
             j->player_switches[p][0] |= (aim->trigger ? 0x02 : 0) | (aim->onscreen ? 0 : 0x01);
             j->player_switches[p][1] = aim->auxiliary ? 0x80 : 0;
+            /* Virtua Cop 3's pedal is the switch after Change Weapon. */
+            if (g_cabinet == NC_CHIHIRO_VCOP3 && aim->pedal) {
+                j->player_switches[p][1] |= 0x40;
+            }
         }
         pthread_mutex_unlock(&g_input_lock);
         return false;

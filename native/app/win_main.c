@@ -70,6 +70,7 @@
 #include <SDL3/SDL_main.h>
 #include <dirent.h>
 #include <fcntl.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -389,18 +390,23 @@ static void *g_frame;   /* the session's frame (win_frame.h), NULL: the run's wi
 static bool g_frame_hidden;     /* the run's window out of sight in it: the frame presents the pictures */
 static bool g_mgrab;            /* the mouse held for a game's stick (mouse_hold) */
 static uint32_t g_aim_buttons;
+static uint32_t g_aim_pressed;
+static NcChihiroAim g_pointer_aim;
+static bool g_pointer_selected;
 static uint32_t g_mbuttons;     /* ... its buttons down (SDL_BUTTON_MASK) */
 static SDL_Window *g_mgrab_win;
 static bool g_frame_keep;   /* this run ends for another (run_again): the frame stays */
 
 static bool arcade_aim_active(void)
 {
-    return g_chihiro && im_cabinet_of(g_key) == IM_CAB_HOTD3;
+    return g_chihiro && im_cabinet_has_guns(im_cabinet_of(g_key));
 }
 
 static void release_cabinet_pointer(void)
 {
     g_aim_buttons = 0;
+    g_aim_pressed = 0;
+    g_pointer_selected = false;
     if (arcade_aim_active()) {
         nc_chihiro_board_aim(0, &(NcChihiroAim){0});
     }
@@ -918,11 +924,38 @@ static bool wheel_focused(bool focused)
     return focused;
 }
 
+static void update_cabinet_gun(unsigned p, const NcPadState *s, bool active, bool stick_available)
+{
+    if (p == 0 && (s->lx || s->ly)) {
+        g_pointer_selected = false;
+    }
+    NcChihiroAim aim = {
+        .x = (uint16_t)(0x8000 + s->lx),
+        .y = (uint16_t)(0x7fff - s->ly),
+        .onscreen = stick_available,
+    };
+    if (p == 0 && g_pointer_selected) {
+        aim = g_pointer_aim;
+    }
+    const bool reload = s->analog[IM_LT - IM_A] >= 0x30;
+    aim.onscreen = active && aim.onscreen && !reload;
+    aim.trigger = active && (s->analog[IM_RT - IM_A] >= 0x30 || reload);
+    aim.auxiliary = active && s->analog[0] >= 0x30;
+    aim.pedal = active && s->analog[IM_B - IM_A] >= 0x30;
+    aim.start = active && (s->buttons & NC_PAD_START);
+    nc_chihiro_board_aim(p, &aim);
+}
+
 static void update_pads(bool focused)
 {
+    const bool cabinet_focused = g_chihiro && wheel_focused(focused);
     if (nc_chihiro_board_active()) {
-        chihiro_wheel_poll(wheel_focused(focused), !g_paused_ms.on && SDL_GetAtomicInt(&g_core_state) == 1);
+        chihiro_wheel_poll(cabinet_focused, !g_paused_ms.on && SDL_GetAtomicInt(&g_core_state) == 1);
     }
+    const bool guns = arcade_aim_active();
+    const bool gun_active = guns && cabinet_focused && !g_paused_ms.on;
+    im_mouse_buttons(guns ? g_aim_buttons | g_aim_pressed : g_mbuttons, guns ? gun_active : g_mgrab);
+    g_aim_pressed = 0;
     const bool *keys = SDL_GetKeyboardState(NULL);
     static bool kept[SDL_SCANCODE_COUNT];
     if (g_hk_any_eaten) {
@@ -944,12 +977,13 @@ static void update_pads(bool focused)
         NcPadState s;
         memset(&s, 0, sizeof(s));
         SDL_Gamepad *pad = player_pad((int)i);
+        SDL_Gamepad *mapped = pad_in_shortcut(pad) ? NULL : pad;
         /* the keyboard: player 1 on auto, any player set to it */
-        const bool kb = focused && (g_map.device[i] == -1 || (i == 0 && (g_chihiro || g_map.device[i] == 0)));
+        const bool kb = (guns ? gun_active : focused) &&
+                        (g_map.device[i] == -1 || (i == 0 && (g_chihiro || g_map.device[i] == 0)));
+        const bool mouse = i == 0 && (guns ? gun_active : kb && g_mgrab);
         ImPad m;
-        im_mouse_buttons(g_mbuttons, g_mgrab);
-        im_read_mouse(&g_map, (int)i, kb ? keys : NULL, pad_in_shortcut(pad) ? NULL : pad, kb && i == 0 && g_mgrab,
-                      &m);
+        im_read_mouse(&g_map, (int)i, kb ? keys : NULL, mapped, mouse, &m);
         s.buttons = m.buttons;
         memcpy(s.analog, m.analog, sizeof(s.analog));
         s.lx = m.lx;
@@ -959,26 +993,16 @@ static void update_pads(bool focused)
         if (i == 0) {
             nc_auto_pad(&s);
         }
-        if (g_chihiro && !focused && opt_int("chihiro.focus_input", 0)) {
-            memset(&s, 0, sizeof(s));       /* the other window's (chihiro_wheel_poll) */
+        if (g_chihiro && (guns ? !gun_active : !focused && opt_int("chihiro.focus_input", 0))) {
+            memset(&s, 0, sizeof(s));
         }
         if (g_chihiro && i == 0) {
             const bool any = focused || !opt_int("chihiro.focus_input", 0);
-            nc_chihiro_board_gear_key((uint8_t)(any ? im_cabinet_gear_held(&g_map, kb ? keys : NULL,
-                                                                            pad_in_shortcut(pad) ? NULL : pad)
-                                                    : 0));
+            nc_chihiro_board_gear_key((uint8_t)(any ? im_cabinet_gear_held(&g_map, kb ? keys : NULL, mapped) : 0));
         }
         nc_pad_set(i, &s);
-        if (i == 1 && arcade_aim_active()) {
-            const bool active = pad && !pad_in_shortcut(pad) && wheel_focused(focused) && !g_paused_ms.on;
-            nc_chihiro_board_aim(1, &(NcChihiroAim){
-                .x = (uint16_t)(0x8000 + s.lx),
-                .y = (uint16_t)(0x7fff - s.ly),
-                .onscreen = active && s.analog[6] < 0x30,
-                .trigger = active && (s.analog[7] >= 0x30 || s.analog[6] >= 0x30),
-                .auxiliary = active && s.analog[0] >= 0x30,
-                .start = active && (s.buttons & NC_PAD_START),
-            });
+        if (guns && i < 2) {
+            update_cabinet_gun(i, &s, gun_active, mapped || g_map.device[i] == -1 || s.lx || s.ly);
         }
         uint16_t l = 0, r = 0;
         nc_pad_rumble(i, &l, &r);
@@ -1391,14 +1415,13 @@ static bool cabinet_pointer(SDL_Window *win, float *x, float *y)
 
 static void cabinet_aim(SDL_Window *win, float x, float y)
 {
-    const bool onscreen = cabinet_pointer(win, &x, &y) && !(g_aim_buttons & SDL_BUTTON_RMASK);
-    nc_chihiro_board_aim(0, &(NcChihiroAim){
+    const bool onscreen = cabinet_pointer(win, &x, &y);
+    g_pointer_selected = true;
+    g_pointer_aim = (NcChihiroAim){
         .x = onscreen ? (uint16_t)(x * UINT16_MAX) : 0,
         .y = onscreen ? (uint16_t)(y * UINT16_MAX) : 0,
         .onscreen = onscreen,
-        .trigger = (g_aim_buttons & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0,
-        .auxiliary = (g_aim_buttons & SDL_BUTTON_MMASK) != 0,
-    });
+    };
 }
 
 static void play_pointer_tick(void)
@@ -2042,7 +2065,7 @@ static const char k_usage[] =
     "Usage: xbased [options] [game path]\n"
     "\n"
     "  -i, --input FILE     the disc image to play (.iso, .xiso, .chd), or nbd://host:port/export\n"
-    "                       For Maximum Tune 1 or 2, pass the extracted folder or its boot.id.\n"
+    "                       For Chihiro, pass the GD-ROM CHD, extracted folder or its boot.id.\n"
     "  -c, --config FILE    the settings file to use instead of xbased.ini\n"
     "  -h, --help           this help\n"
     "\n"
@@ -2445,7 +2468,10 @@ static void handle_game_event(SDL_Window *win, GameWindowState *state, const SDL
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
         if (arcade_aim_active()) {
             if (!state->paused && wheel_focused(state->focused)) {
-                g_aim_buttons |= SDL_BUTTON_MASK(event->button.button);
+                const uint32_t button = SDL_BUTTON_MASK(event->button.button);
+                g_aim_buttons |= button;
+                /* Keep a click whose down and up arrive in the same event batch. */
+                g_aim_pressed |= button;
                 cabinet_aim(win, event->button.x, event->button.y);
             }
         } else if (g_mgrab) {
